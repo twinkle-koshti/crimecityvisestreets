@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0d16" />
+    <title>Superhero Arena 3D</title>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="hud" class="hidden">
+      <div class="hud-top">
+        <div class="brand">SUPERHERO<span>ARENA</span></div>
+        <div class="hud-center">
+          <div id="timer">3:00</div>
+          <div id="net-pill" class="net offline">OFFLINE</div>
+        </div>
+        <div class="hud-stats">
+          <div class="stat"><label>SCORE</label><b id="score">0</b></div>
+          <div class="stat"><label>KILLS</label><b id="kills">0</b></div>
+        </div>
+      </div>
+
+      <div id="objective" class="objective hidden">
+        <span id="objective-label">MISSION</span>
+        <b id="objective-title">Objective</b>
+        <div class="objective-row">
+          <span id="objective-text">--</span>
+          <div class="obj-bar"><i id="objective-fill"></i></div>
+        </div>
+        <div id="objective-optional" class="objective-optional hidden"></div>
+      </div>
+
+      <div id="bossbar" class="bossbar hidden">
+        <div class="boss-top">
+          <span id="boss-name">NEXUS-9</span>
+          <div id="boss-phases"><i></i><i></i><i></i></div>
+        </div>
+        <div class="boss-hp"><div id="boss-fill"></div></div>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="player-panel">
+          <div class="player-id">
+            <span id="hero-chip"></span>
+            <b id="player-name">HERO</b>
+            <span id="online-count"></span>
+          </div>
+          <div class="hp-row">
+            <div class="hp-bar"><div id="hp-fill"></div></div>
+            <span id="hp-text">100</span>
+          </div>
+          <div class="xp-row">
+            <span id="level-chip">LV 1</span>
+            <div class="xp-bar"><div id="xp-fill"></div></div>
+            <span id="xp-text">0 XP</span>
+          </div>
+          <div id="resource-row" class="resource-row hidden">
+            <span id="resource-label">OXYGEN</span>
+            <div class="resource-bar"><i id="resource-fill"></i></div>
+            <b id="resource-text">100</b>
+          </div>
+          <div id="cores-row" class="cores-row hidden"></div>
+          <div class="cooldowns">
+            <div class="cd ready" id="cd-melee"><span>PUNCH</span><i></i></div>
+            <div class="cd ready" id="cd-projectile"><span>BOLT</span><i></i></div>
+            <div class="cd ready" id="cd-special"><span>NOVA</span><i></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="respawn-msg" class="hidden">RESPAWNING...</div>
+    </div>
+
+    <div id="companion-panel" class="companion-panel hidden">
+      <div class="comp-head"><span class="comp-dot"></span><b>AEGIS</b><span id="companion-state">ONLINE</span></div>
+      <div class="comp-hp"><div id="companion-hp-fill"></div></div>
+      <div id="companion-msg" class="comp-msg hidden"></div>
+    </div>
+
+    <div id="vignette"></div>
+    <div id="flash"></div>
+    <div id="era-tint" class="era-tint hidden"></div>
+
+    <div id="clue-log" class="clue-log hidden">
+      <b id="clue-era">ERA</b>
+      <div id="clue-entries"></div>
+    </div>
+
+    <div id="menu" class="screen">
+      <div class="menu-panel">
+        <h1>SUPERHERO <span>ARENA</span> 3D</h1>
+        <p class="tagline">Smart Voidbots, a three-phase boss and an AI wingman — survive the neon arena</p>
+
+        <label class="field-label" for="name-input">CALLSIGN</label>
+        <input id="name-input" maxlength="16" autocomplete="off" placeholder="Enter your hero name" />
+
+        <label class="field-label">GAME MODE</label>
+        <div id="mode-cards" class="mode-cards"></div>
+
+        <div id="level-select" class="level-select">
+          <label class="field-label">STORY LEVEL <span id="level-hint" class="level-hint"></span></label>
+          <div id="level-cards" class="level-cards"></div>
+        </div>
+
+        <div class="menu-row">
+          <label class="toggle">
+            <input type="checkbox" id="companion-toggle" checked />
+            <span>AI COMPANION &ldquo;AEGIS&rdquo;</span>
+          </label>
+          <div id="profile-strip" class="profile-strip">LV 1</div>
+        </div>
+
+        <div id="hero-cards" class="hero-cards"></div>
+
+        <button id="btn-start" class="btn primary">ENTER ARENA</button>
+
+        <div class="menu-utility">
+          <button id="btn-rules" class="btn util-btn" type="button">RULES</button>
+          <button id="btn-ai-guide" class="btn util-btn" type="button">AI GUIDE</button>
+          <button id="btn-progress" class="btn util-btn" type="button">PROGRESS</button>
+          <button id="btn-settings" class="btn util-btn" type="button">SETTINGS</button>
+        </div>
+
+        <div class="controls-help">
+          <div>
+            <h3>DESKTOP</h3>
+            <p>WASD move &middot; Shift run &middot; Space jump</p>
+            <p>LMB punch &middot; RMB or Q bolt &middot; F shockwave</p>
+            <p>Click arena to lock mouse &middot; Esc pause</p>
+          </div>
+          <div>
+            <h3>TOUCH</h3>
+            <p>Left joystick to move &middot; drag the view to look</p>
+            <p>Buttons: JUMP, PUNCH, BOLT, NOVA</p>
+          </div>
+        </div>
+        <p class="footnote">Free and open source &middot; runs locally &middot; multiplayer over your LAN</p>
+      </div>
+    </div>
+
+    <div id="rulebook" class="screen codex-screen hidden">
+      <div class="codex-panel">
+        <div class="codex-head">
+          <div>
+            <span class="codex-kicker">GAME MANUAL</span>
+            <h2>RULES / HOW TO PLAY</h2>
+          </div>
+          <button id="btn-rules-back" class="btn small-btn" type="button">BACK TO MENU</button>
+        </div>
+        <div id="rulebook-body" class="codex-body"></div>
+      </div>
+    </div>
+
+    <div id="aiguide" class="screen codex-screen hidden">
+      <div class="codex-panel">
+        <div class="codex-head">
+          <div>
+            <span class="codex-kicker">LOCAL AI SYSTEMS</span>
+            <h2>AI INTELLIGENCE GUIDE</h2>
+          </div>
+          <button id="btn-ai-back" class="btn small-btn" type="button">BACK TO MENU</button>
+        </div>
+        <div id="aiguide-body" class="codex-body"></div>
+      </div>
+    </div>
+
+    <div id="progress-screen" class="screen codex-screen hidden">
+      <div class="codex-panel">
+        <div class="codex-head">
+          <div>
+            <span class="codex-kicker">PLAYER PROFILE</span>
+            <h2>PROGRESSION</h2>
+          </div>
+          <button id="btn-progress-back" class="btn small-btn" type="button">BACK TO MENU</button>
+        </div>
+        <div id="progress-body" class="codex-body"></div>
+      </div>
+    </div>
+
+    <div id="settings" class="screen codex-screen hidden">
+      <div class="codex-panel">
+        <div class="codex-head">
+          <div>
+            <span class="codex-kicker">LOCAL PREFERENCES</span>
+            <h2>SETTINGS</h2>
+          </div>
+          <button id="btn-settings-back" class="btn small-btn" type="button">BACK TO MENU</button>
+        </div>
+        <div id="settings-body" class="codex-body"></div>
+      </div>
+    </div>
+
+    <div id="briefing" class="screen briefing-screen hidden">
+      <div class="menu-panel briefing-panel">
+        <span id="briefing-kicker" class="codex-kicker">LEVEL 1 · BRIEFING</span>
+        <h2 id="briefing-title">Training Grounds</h2>
+        <p id="briefing-story" class="briefing-story"></p>
+        <h3 class="mini-head">OBJECTIVES</h3>
+        <ul id="briefing-objectives" class="briefing-list"></ul>
+        <p id="briefing-optional" class="briefing-optional"></p>
+        <p id="briefing-reward" class="briefing-reward"></p>
+        <button id="btn-deploy" class="btn primary" type="button">DEPLOY</button>
+      </div>
+    </div>
+
+    <div id="decision" class="screen decision-screen hidden">
+      <div class="menu-panel decision-panel">
+        <span id="decision-kicker" class="codex-kicker">DECISION</span>
+        <h2 id="decision-title">Choose</h2>
+        <p id="decision-question"></p>
+        <p id="decision-detail" class="muted small"></p>
+        <div id="decision-options" class="decision-options"></div>
+        <p id="decision-feedback" class="decision-feedback hidden"></p>
+      </div>
+    </div>
+
+    <div id="pause" class="screen hidden">
+      <div class="menu-panel small">
+        <h2>PAUSED</h2>
+        <p id="pause-objective" class="pause-objective"></p>
+        <button id="btn-resume" class="btn primary">RESUME</button>
+        <button id="btn-restart" class="btn">RESTART MATCH</button>
+        <button id="btn-quit" class="btn ghost">MAIN MENU</button>
+      </div>
+    </div>
+
+    <div id="gameover" class="screen hidden">
+      <div class="menu-panel">
+        <h2 id="gameover-title">MATCH COMPLETE</h2>
+        <div class="results">
+          <div class="result"><label>SCORE</label><b id="final-score">0</b></div>
+          <div class="result"><label>KILLS</label><b id="final-kills">0</b></div>
+          <div class="result"><label>TIME</label><b id="final-time">3:00</b></div>
+          <div class="result"><label>XP</label><b id="final-xp">0</b></div>
+        </div>
+
+        <div id="final-extra" class="final-extra"></div>
+        <ul id="final-achievements" class="final-achievements"></ul>
+
+        <div class="leaderboard-wrap">
+          <h3>TOP COMMANDERS</h3>
+          <ol id="leaderboard"></ol>
+        </div>
+
+        <div class="btn-row gameover-actions">
+          <button id="btn-next" class="btn primary hidden">NEXT LEVEL</button>
+          <button id="btn-again" class="btn primary">PLAY AGAIN</button>
+        </div>
+        <button id="btn-menu" class="btn ghost">MAIN MENU</button>
+      </div>
+    </div>
+
+    <div id="toast" class="hidden"></div>
+
+    <div id="touch" class="hidden">
+      <div id="joystick-base"><div id="joystick-knob"></div></div>
+      <div class="touch-buttons">
+        <button id="btn-jump" class="tbtn small">JUMP</button>
+        <button id="btn-punch" class="tbtn">PUNCH</button>
+        <button id="btn-bolt" class="tbtn blue">BOLT</button>
+        <button id="btn-special" class="tbtn gold">NOVA</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
