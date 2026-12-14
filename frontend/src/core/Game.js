@@ -135,6 +135,9 @@ export class Game {
     // --- Multiplayer ---
     this.remote = new Map(); // id -> { model, target, yaw, hp, name, lastAnim }
     this.connStatus = 'offline';
+    this._spawnPoint = [0, 0, 0];
+    this._roomMatchActive = false;
+    this._gameoverSeq = 0;
 
     this.net = new Network({
       onStatus: (status) => {
@@ -159,6 +162,15 @@ export class Game {
         r.model.play(kind);
       },
       onPvpHit: (msg) => this.handlePvpHit(msg),
+      onRoomJoined: (msg) => this.handleRoomJoined(msg),
+      onRoomRejoined: (msg) => this.handleRoomRejoined(msg),
+      onRoomUpdate: (msg) => this.handleRoomUpdate(msg),
+      onRoomLeft: (msg) => this.handleRoomLeft(msg),
+      onRoomKicked: (msg) => this.handleRoomKicked(msg),
+      onRoomClosed: (msg) => this.handleRoomClosed(msg),
+      onRoomError: (msg) => this.handleRoomError(msg),
+      onMatchStart: (msg) => this.handleMatchStart(msg),
+      onSessionReplaced: (msg) => this.handleSessionReplaced(msg),
     });
 
     // Shared world objects (no per-frame allocation).
@@ -209,26 +221,42 @@ export class Game {
     this.controls.setEnabled(false);
 
     this.ui.install({
-      onStart: (name, heroIndex, mode, companionOn, level) =>
-        this.startMatch(name, heroIndex, mode, companionOn, level),
+      onStart: (name, heroIndex, mode, companionOn, level) => {
+        this._roomMatchActive = false;
+        this.startMatch(name, heroIndex, mode, companionOn, level);
+      },
       onResume: () => this.togglePause(),
-      onRestart: () =>
+      onRestart: () => {
+        if (this.mode === 'multiplayer' && (this._roomMatchActive || this.net.roomSession)) {
+          this._returnRoomToLobby();
+          return;
+        }
         this.startMatch(
           this.playerName,
           this.ui.selectedHero,
           this.mode,
           this.companionEnabled,
           this.mode === 'story' ? this.storyLevel : null
-        ),
-      onQuit: () => this.quitToMenu(),
-      onAgain: () =>
+        );
+      },
+      onQuit: () => {
+        const leaveRoom = this.mode === 'multiplayer' && this._roomMatchActive && this.net.roomSession;
+        this.quitToMenu();
+        if (leaveRoom) this.net.leaveRoom();
+      },
+      onAgain: () => {
+        if (this.mode === 'multiplayer' && (this._roomMatchActive || this.net.roomSession)) {
+          this._returnRoomToLobby();
+          return;
+        }
         this.startMatch(
           this.playerName,
           this.ui.selectedHero,
           this.mode,
           this.companionEnabled,
           this.mode === 'story' ? this.storyLevel : null
-        ),
+        );
+      },
       onMenu: () => this.quitToMenu(),
       onNext: () => this.startNextStoryLevel(),
       onDecision: (choiceId) => this.handleDecisionChoice(choiceId),
@@ -242,6 +270,20 @@ export class Game {
         const serverProfile = await this.progression.fetchServerProfile();
         return { progression: this.progression, serverProfile };
       },
+      getPlayerKey: () => this.ensurePlayerKey(),
+      onRoomCreate: (name) => {
+        this.ui.setRoomError('');
+        this.net.createRoom(name || this.name);
+      },
+      onRoomJoin: (code, name) => {
+        this.ui.setRoomError('');
+        this.net.joinRoom(code, name || this.name);
+      },
+      onRoomLeave: () => this.net.leaveRoom(),
+      onRoomReady: (ready) => this.net.setReady(ready),
+      onRoomStart: () => this.net.startRoomMatch(),
+      onRoomReset: () => this.net.resetRoom(),
+      onRoomKick: (playerId) => this.net.kickPlayer(playerId),
     });
 
     window.addEventListener('resize', () => this.onResize());
@@ -266,6 +308,8 @@ export class Game {
       damageDealt: 0,
       shotsFired: 0,
       shotsHit: 0,
+      abilityUses: 0,
+      missionsTotal: 0,
       companionHeals: 0,
       bossWin: false,
       xpEarned: 0,
@@ -284,7 +328,7 @@ export class Game {
 
   // ================= match lifecycle =================
 
-  startMatch(name, heroIndex, mode = 'story', companionOn = true, level = null) {
+  startMatch(name, heroIndex, mode = 'story', companionOn = true, level = null, opts = {}) {
     if (!CONFIG.modes[mode]) mode = 'story';
     this.playerName = name;
     this.selectedHeroIndex = heroIndex;
@@ -292,6 +336,8 @@ export class Game {
     this.mode = mode;
     this.modeCfg = CONFIG.modes[mode];
     this.companionEnabled = !!companionOn && mode !== 'multiplayer';
+    const spawn = Array.isArray(opts.spawn) ? opts.spawn : [0, 0, 0];
+    this._spawnPoint = [Number(spawn[0]) || 0, Number(spawn[1]) || 0, Number(spawn[2]) || 0];
 
     this.upgrades = new Set(this.progression.upgrades);
     if (mode === 'story') {
@@ -314,9 +360,9 @@ export class Game {
 
     // Reset player.
     const p = this.player;
-    p.pos.set(0, 0, 0);
+    p.pos.set(this._spawnPoint[0], this._spawnPoint[1], this._spawnPoint[2]);
     p.vel.set(0, 0, 0);
-    p.yaw = 0;
+    p.yaw = Number(opts.yaw) || 0;
     p.maxHp = CONFIG.player.maxHp + (this.upgrades.has('nano_plating') ? 15 : 0);
     p.hp = p.maxHp;
     p.alive = true;
@@ -330,7 +376,7 @@ export class Game {
     this.hero.setDead(false);
     this.hero.setLocomotion('idle');
     this.hero.group.position.copy(p.pos);
-    this.hero.group.rotation.y = 0;
+    this.hero.group.rotation.y = p.yaw;
     this.hero.group.visible = true;
 
     // Reset match.
@@ -529,6 +575,7 @@ export class Game {
 
   startMission(mission) {
     if (!mission) return;
+    this.runStats.missionsTotal += 1;
     this.ui.setObjective({
       label: this.missions.labelFor(),
       title: mission.title,
@@ -572,6 +619,7 @@ export class Game {
 
   quitToMenu() {
     this.state = 'menu';
+    this._roomMatchActive = false;
     this.controls.setEnabled(false);
     this.controls.releaseLock();
     if (this.hero) this.hero.group.visible = false;
@@ -748,6 +796,7 @@ export class Game {
       });
     }
     this._runContext = { win: win === true, replay: !!replay };
+    const seq = ++this._gameoverSeq;
 
     this.ui.showGameOver(
       {
@@ -760,14 +809,15 @@ export class Game {
         extra,
         achievements,
         nextLevel: story && win === true ? nextLevel : null,
+        mode: this.mode,
       },
       null
     );
 
-    this._submitRun(played, xp);
+    this._submitRun(played, xp, seq);
   }
 
-  async _submitRun(playedSeconds, xp) {
+  async _submitRun(playedSeconds, xp, seq) {
     const playerKey = this.ensurePlayerKey();
     const multiplayer = this.mode === 'multiplayer';
 
@@ -790,7 +840,7 @@ export class Game {
 
     if (!multiplayer) {
       this.progression.bindPlayer(playerKey);
-      await this.progression.syncRun({
+      const synced = await this.progression.syncRun({
         player_name: this.playerName,
         mode: this.mode,
         score: this.score,
@@ -815,7 +865,14 @@ export class Game {
         replay: !!this._runContext?.replay,
         upgrades: [...this.runStats.upgrades],
         decisions: this.runStats.decisions,
+        ability_uses: this.runStats.abilityUses,
+        missions_total: this.runStats.missionsTotal,
+        win: this._runContext?.win === true,
       });
+      const advice = synced?.ml_recommendation;
+      if (advice && this.state === 'gameover' && seq === this._gameoverSeq) {
+        this.ui.showMlAdvice(advice);
+      }
     }
 
     try {
@@ -988,6 +1045,7 @@ export class Game {
       if (cost > 0) resource.value = Math.max(0, resource.value - cost);
     }
     p.cooldowns[kind] = cfg.cooldown * (kind === 'projectile' ? mods.boltCd : 1);
+    this.runStats.abilityUses += 1;
     p.actionAnim = kind === 'melee' ? 0.32 : kind === 'projectile' ? 0.3 : 0.5;
     p.actionKind = kind === 'melee' ? 'attack' : kind === 'projectile' ? 'shoot' : 'special';
 
@@ -1174,7 +1232,7 @@ export class Game {
 
   respawnPlayer() {
     const p = this.player;
-    p.pos.set(0, 0, 0);
+    p.pos.set(this._spawnPoint[0], this._spawnPoint[1], this._spawnPoint[2]);
     p.vel.set(0, 0, 0);
     p.yaw = 0;
     p.hp = p.maxHp;
@@ -2359,8 +2417,14 @@ export class Game {
   }
 
   handleRemoteState(msg) {
-    const r = this.remote.get(msg.id);
-    if (!r) return;
+    let r = this.remote.get(msg.id);
+    if (!r) {
+      if (msg.id === this.net.id) return;
+      if (this.mode !== 'multiplayer' || this.state !== 'playing') return;
+      this.addRemote(msg.id, { p: msg.p, r: msg.r, hp: msg.hp, a: msg.a });
+      r = this.remote.get(msg.id);
+      if (!r) return;
+    }
     r.target.set(msg.p[0], msg.p[1], msg.p[2]);
     r.yaw = msg.r;
     r.hp = msg.hp;
@@ -2405,6 +2469,143 @@ export class Game {
       g.rotation.y = dampAngle(g.rotation.y, r.yaw, CONFIG.net.interpolateLambda, dt);
       r.model.update(dt);
       r.model.billboard(this.camera);
+    }
+  }
+
+  // ================= friends rooms =================
+
+  _clearRemotes() {
+    for (const id of [...this.remote.keys()]) this.removeRemote(id);
+  }
+
+  _returnRoomToLobby() {
+    if (!this.net.roomSession) {
+      this.startMatch(
+        this.playerName,
+        this.ui.selectedHero,
+        this.mode,
+        this.companionEnabled,
+        this.mode === 'story' ? this.storyLevel : null
+      );
+      return;
+    }
+    const room = this.ui.room;
+    const youId = this._roomYouId || this.net.id;
+    if (room?.host_id && room.host_id === youId) {
+      this.net.resetRoom();
+      this.quitToMenu();
+    } else {
+      this.ui.toast('Waiting for the host to return the room to the lobby', 2400);
+    }
+  }
+
+  handleRoomJoined(msg) {
+    this._roomYouId = msg.you_id;
+    this._clearRemotes();
+    this.ui.setRoom(msg.room, msg.you_id);
+    this.ui.setRoomError('');
+    if (this.state !== 'menu') this.quitToMenu();
+    this.ui.toast(`Room ${msg.code} - share this code with friends`, 2800);
+  }
+
+  handleRoomRejoined(msg) {
+    this._roomYouId = msg.you_id;
+    this._clearRemotes();
+    this.ui.setRoom(msg.room, msg.you_id);
+    this.ui.setRoomError('');
+    if (msg.room && msg.room.phase === 'playing') {
+      this.startRoomMatch(msg.room);
+    } else {
+      if (this.state !== 'menu') this.quitToMenu();
+      this.ui.toast(`Reconnected to room ${msg.code}`, 2200);
+    }
+  }
+
+  handleRoomUpdate(msg) {
+    const room = msg.room;
+    if (!room) return;
+    this.ui.setRoom(room, this._roomYouId || this.net.id);
+    if (
+      this.mode === 'multiplayer' &&
+      this._roomMatchActive &&
+      room.phase === 'lobby' &&
+      this.state !== 'menu'
+    ) {
+      this.quitToMenu();
+      this.ui.toast('Room returned to lobby', 2000);
+    }
+    if (this.state === 'menu' && this.ui.selectedMode !== 'multiplayer') {
+      this.ui.selectMode('multiplayer');
+    }
+  }
+
+  handleRoomLeft() {
+    this.ui.setRoom(null);
+    this.ui.setRoomError('');
+    if (this._roomMatchActive || this.state !== 'menu') this.quitToMenu();
+    this.ui.toast('Left the room', 1800);
+  }
+
+  handleRoomKicked() {
+    this.ui.setRoom(null);
+    this.ui.setRoomError('');
+    if (this._roomMatchActive || this.state !== 'menu') this.quitToMenu();
+    this.ui.toast('Removed from the room by the host', 2600);
+  }
+
+  handleRoomClosed() {
+    this.ui.setRoom(null);
+    this._roomYouId = null;
+    if (this._roomMatchActive || this.state !== 'menu') this.quitToMenu();
+    this.ui.toast('Room closed', 2200);
+  }
+
+  handleRoomError(msg) {
+    const text = msg?.message || 'Room request failed';
+    this.ui.setRoomError(text);
+    if (msg?.action === 'reconnect_room' || msg?.code === 'reconnect_failed') {
+      this.ui.setRoom(null);
+      if (this._roomMatchActive && (msg?.code === 'room_not_found' || msg?.code === 'reconnect_failed')) {
+        this.quitToMenu();
+      }
+    }
+    this.ui.toast(text, 2600);
+  }
+
+  handleSessionReplaced() {
+    this.ui.setRoom(null);
+    if (this._roomMatchActive || this.state !== 'menu') this.quitToMenu();
+    this.ui.toast('This room session was opened in another tab', 2800);
+  }
+
+  handleMatchStart(msg) {
+    this.startRoomMatch(msg);
+  }
+
+  startRoomMatch(payload) {
+    const youId = this.net.id || this._roomYouId;
+    this._roomYouId = youId;
+    const players = payload.players || [];
+    const spawnPoints = payload.spawn_points || [];
+    const me = players.find((p) => p.id === youId);
+    const spawn = me ? spawnPoints[me.spawn] || [0, 0, 0] : [0, 0, 0];
+    const displayName = me?.name || this.playerName || 'Hero';
+    this._roomMatchActive = true;
+    this.startMatch(displayName, this.ui.selectedHero, 'multiplayer', false, null, { spawn });
+    for (const p of players) {
+      if (p.id === youId) continue;
+      const sp = spawnPoints[p.spawn] || [0, 0, 0];
+      const existing = this.remote.get(p.id);
+      if (existing) {
+        existing.target.set(sp[0], sp[1], sp[2]);
+        existing.model.group.position.set(sp[0], sp[1], sp[2]);
+        existing.name = p.name;
+        existing.hp = 100;
+        existing.lastAnim = 'idle';
+        existing.model.setHealthRatio(1);
+      } else {
+        this.addRemote(p.id, { p: sp, n: p.name, hp: 100, r: 0 });
+      }
     }
   }
 

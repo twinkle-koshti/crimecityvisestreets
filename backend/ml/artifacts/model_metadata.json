@@ -1,0 +1,124 @@
+{
+  "model_name": "SuperheroArena3D Advisory Difficulty Classifier",
+  "model_version": "1.0.0",
+  "trained_at": "2026-12-14T11:57:14.004166+00:00",
+  "model_file": "difficulty_model.joblib",
+  "model_type": "logistic_regression",
+  "model_class": "Pipeline",
+  "task": "3-class classification: easy / standard / hard",
+  "features": [
+    "player_level",
+    "kills",
+    "deaths",
+    "accuracy",
+    "avg_survival_s",
+    "mission_completion_rate",
+    "damage_received",
+    "ability_usage_per_min"
+  ],
+  "feature_labels": {
+    "player_level": "Player level",
+    "kills": "Kills per run",
+    "deaths": "Deaths per run",
+    "accuracy": "Bolt accuracy (0-1)",
+    "avg_survival_s": "Average survival time (s)",
+    "mission_completion_rate": "Mission completion rate (0-1)",
+    "damage_received": "Damage received per run",
+    "ability_usage_per_min": "Ability uses per minute"
+  },
+  "feature_bounds": {
+    "player_level": [
+      1.0,
+      100.0
+    ],
+    "kills": [
+      0.0,
+      100000.0
+    ],
+    "deaths": [
+      0.0,
+      100000.0
+    ],
+    "accuracy": [
+      0.0,
+      1.0
+    ],
+    "avg_survival_s": [
+      0.0,
+      7200.0
+    ],
+    "mission_completion_rate": [
+      0.0,
+      1.0
+    ],
+    "damage_received": [
+      0.0,
+      1000000.0
+    ],
+    "ability_usage_per_min": [
+      0.0,
+      100000.0
+    ]
+  },
+  "classes": [
+    "easy",
+    "hard",
+    "standard"
+  ],
+  "label_to_difficulty": {
+    "easy": 0.85,
+    "standard": 1.0,
+    "hard": 1.15
+  },
+  "label_descriptions": {
+    "easy": "Relaxed enemies - recommended for new or recovering players.",
+    "standard": "Balanced enemies - the default adaptive baseline.",
+    "hard": "Tougher, faster enemies - recommended for confident players."
+  },
+  "dataset": {
+    "label": "SYNTHETIC_GENERATED_DATASET_NOT_REAL_PLAYER_DATA",
+    "synthetic": true,
+    "is_real_player_data": false,
+    "description": "Synthetic gameplay profiles generated with numpy.random.default_rng(seed=42). Each row samples a latent player skill value and derives features with noise, then assigns an advisory difficulty label using fixed thresholds (easy < 0.2, standard < 0.38, hard otherwise). No real player records are used for training in this release.",
+    "file": "training_data.csv",
+    "rows": 1200,
+    "seed": 42,
+    "sha256": "bdc38c4e458a93d11ea6e3e4678107aeadde1276d219dc574f2d252f43614d9b",
+    "label_thresholds": {
+      "easy_below": 0.2,
+      "hard_from": 0.38
+    },
+    "columns": [
+      "player_level",
+      "kills",
+      "deaths",
+      "accuracy",
+      "avg_survival_s",
+      "mission_completion_rate",
+      "damage_received",
+      "ability_usage_per_min",
+      "recommended_difficulty_label",
+      "recommended_difficulty",
+      "data_origin",
+      "is_synthetic"
+    ]
+  },
+  "split": {
+    "method": "stratified train_test_split",
+    "test_size": 0.2,
+    "random_state": 42,
+    "train_rows": 960,
+    "test_rows": 240
+  },
+  "libraries": {
+    "python": "3.13.15",
+    "numpy": "2.2.6",
+    "pandas": "3.1.2",
+    "scikit_learn": "1.6.1",
+    "joblib": "1.6.0"
+  },
+  "artifact_sha256": "76a0d7860f44d8ae4844e405981c02337bfc0ef55b23053d1b11031bbf67d40a",
+  "advisory_only": true,
+  "controls_realtime_combat": false,
+  "controls_multiplayer": false
+}

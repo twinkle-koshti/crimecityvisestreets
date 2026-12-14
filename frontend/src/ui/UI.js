@@ -2,6 +2,8 @@ import { CONFIG, IS_TOUCH } from '../config.js';
 import { levelProgress } from '../core/Progression.js';
 import { STORY_LEVELS, MAX_STORY_LEVEL } from '../core/Campaign.js';
 import { renderRulebook, renderAiGuide, renderProgress } from './Codex.js';
+import { heroPortrait } from './heroArt.js';
+import { renderAiLab } from './AILab.js';
 
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 
@@ -127,6 +129,27 @@ export class UI {
       decisionOptions: $('decision-options'),
       decisionFeedback: $('decision-feedback'),
       btnNext: $('btn-next'),
+      btnStart: $('btn-start'),
+      finalMl: $('final-ml'),
+
+      // AI Lab
+      aiLab: $('ailab'),
+      aiLabBody: $('ailab-body'),
+
+      // Friends rooms
+      roomPanel: $('room-panel'),
+      roomLobby: $('room-lobby'),
+      roomCodeInput: $('room-code-input'),
+      roomActive: $('room-active'),
+      roomCodeDisplay: $('room-code-display'),
+      roomPhase: $('room-phase'),
+      roomPlayers: $('room-players'),
+      roomStatus: $('room-status'),
+      roomError: $('room-error'),
+      btnRoomReady: $('btn-room-ready'),
+      btnRoomStart: $('btn-room-start'),
+      btnRoomReset: $('btn-room-reset'),
+      btnRoomLeave: $('btn-room-leave'),
     };
 
     this.cb = {};
@@ -143,6 +166,11 @@ export class UI {
     this.unlockedLevel = 1;
     this.completedLevels = new Set();
     this.selectedLevel = 1;
+
+    this.room = null;
+    this.roomYouId = null;
+    this.roomError = '';
+    this._aiLabRequest = 0;
 
     this.name = localStorage.getItem('arena.name') || 'Hero';
     this._cache = {
@@ -176,6 +204,14 @@ export class UI {
     this.el.nameInput.value = this.name;
     this._syncCompanionToggle();
     this._syncLevelSelect();
+    this._syncRoomUI();
+  }
+
+  _readName() {
+    const name = this.el.nameInput.value.trim().slice(0, 16) || this.name || 'Hero';
+    this.name = name;
+    localStorage.setItem('arena.name', name);
+    return name;
   }
 
   _buildModeCards() {
@@ -186,17 +222,7 @@ export class UI {
       card.className = 'mode-card' + (mode.id === this.selectedMode ? ' selected' : '');
       card.dataset.mode = mode.id;
       card.innerHTML = `<b>${mode.name.toUpperCase()}</b><span>${mode.desc}</span>`;
-      card.addEventListener('click', () => {
-        this.selectedMode = mode.id;
-        [...this.el.modeCards.children].forEach((c) =>
-          c.classList.toggle('selected', c.dataset.mode === mode.id)
-        );
-        this.companionOn = mode.companionDefault;
-        localStorage.setItem('arena.mode', mode.id);
-        localStorage.setItem('arena.companion', this.companionOn ? '1' : '0');
-        this._syncCompanionToggle();
-        this._syncLevelSelect();
-      });
+      card.addEventListener('click', () => this.selectMode(mode.id));
       this.el.modeCards.appendChild(card);
     }
 
@@ -204,6 +230,21 @@ export class UI {
       this.companionOn = this.el.companionToggle.checked;
       localStorage.setItem('arena.companion', this.companionOn ? '1' : '0');
     });
+  }
+
+  selectMode(modeId) {
+    if (!CONFIG.modes[modeId]) return;
+    const mode = CONFIG.modes[modeId];
+    this.selectedMode = modeId;
+    [...this.el.modeCards.children].forEach((c) =>
+      c.classList.toggle('selected', c.dataset.mode === modeId)
+    );
+    this.companionOn = mode.companionDefault;
+    localStorage.setItem('arena.mode', modeId);
+    localStorage.setItem('arena.companion', this.companionOn ? '1' : '0');
+    this._syncCompanionToggle();
+    this._syncLevelSelect();
+    this._syncRoomUI();
   }
 
   _syncCompanionToggle() {
@@ -216,15 +257,13 @@ export class UI {
       card.type = 'button';
       card.className = 'hero-card' + (i === 0 ? ' selected' : '');
       card.dataset.index = String(i);
+      card.title = hero.desc || '';
       card.innerHTML = `
-        <div class="hero-avatar"></div>
-        <b>${hero.name}</b>
-        <span>${['SCOUT', 'GUARDIAN', 'STRIKER'][i] ?? 'HERO'}</span>
+        <div class="hero-avatar" aria-hidden="true">${heroPortrait(hero)}</div>
+        <b>${escapeHtml(hero.name)}</b>
+        <span>${escapeHtml((hero.role || 'HERO').toUpperCase())}</span>
+        <small class="hero-desc">${escapeHtml(hero.desc || '')}</small>
       `;
-      const avatar = card.querySelector('.hero-avatar');
-      const styles = heroChipStyle(hero);
-      avatar.style.background = styles.background;
-      avatar.style.boxShadow = styles.boxShadow;
       card.addEventListener('click', () => {
         this.selectedHero = i;
         [...this.el.heroCards.children].forEach((c, ci) => c.classList.toggle('selected', ci === i));
@@ -278,12 +317,47 @@ export class UI {
   }
 
   // Wire menu buttons once; Game provides the handlers.
-  install({ onStart, onResume, onRestart, onQuit, onAgain, onMenu, onNext, onDecision, onDeploy, getProgress, onSettingsChange }) {
-    this.cb = { onDecision, getProgress, onDeploy, onSettingsChange };
+  install({
+    onStart,
+    onResume,
+    onRestart,
+    onQuit,
+    onAgain,
+    onMenu,
+    onNext,
+    onDecision,
+    onDeploy,
+    getProgress,
+    onSettingsChange,
+    getPlayerKey,
+    onRoomCreate,
+    onRoomJoin,
+    onRoomLeave,
+    onRoomReady,
+    onRoomStart,
+    onRoomReset,
+    onRoomKick,
+  }) {
+    this.cb = {
+      onDecision,
+      getProgress,
+      onDeploy,
+      onSettingsChange,
+      getPlayerKey,
+      onRoomCreate,
+      onRoomJoin,
+      onRoomLeave,
+      onRoomReady,
+      onRoomStart,
+      onRoomReset,
+      onRoomKick,
+    };
     const start = () => {
-      const name = this.el.nameInput.value.trim().slice(0, 16) || 'Hero';
-      this.name = name;
-      localStorage.setItem('arena.name', name);
+      if (this.room) {
+        this.toast('You are in a room - leave it or use the room lobby controls', 2400);
+        return;
+      }
+      const name = this._readName();
       const level = this.selectedMode === 'story' ? this.selectedLevel : null;
       onStart(name, this.selectedHero, this.selectedMode, this.companionOn, level);
     };
@@ -304,13 +378,44 @@ export class UI {
     document.getElementById('btn-ai-guide').addEventListener('click', () => this.openAiGuide());
     document.getElementById('btn-progress').addEventListener('click', () => this.openProgress());
     document.getElementById('btn-settings').addEventListener('click', () => this.openSettings());
+    document.getElementById('btn-ailab')?.addEventListener('click', () => this.openAiLab());
     document.getElementById('btn-rules-back').addEventListener('click', () => this.closeCodex());
     document.getElementById('btn-ai-back').addEventListener('click', () => this.closeCodex());
     document.getElementById('btn-progress-back').addEventListener('click', () => this.closeCodex());
     document.getElementById('btn-settings-back').addEventListener('click', () => this.closeCodex());
+    document.getElementById('btn-ai-lab-back')?.addEventListener('click', () => this.closeCodex());
     document.getElementById('btn-deploy').addEventListener('click', () => {
       if (this.cb.onDeploy) this.cb.onDeploy();
     });
+
+    // Friends room controls.
+    this.el.roomCodeInput?.addEventListener('input', () => {
+      this.el.roomCodeInput.value = this.el.roomCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    });
+    document.getElementById('btn-room-create')?.addEventListener('click', () => {
+      this.setRoomError('');
+      this.cb.onRoomCreate?.(this._readName());
+    });
+    document.getElementById('btn-room-join')?.addEventListener('click', () => {
+      const code = (this.el.roomCodeInput?.value || '').trim().toUpperCase();
+      if (code.length !== 6) {
+        this.setRoomError('Enter the 6-character room code.');
+        return;
+      }
+      this.setRoomError('');
+      this.cb.onRoomJoin?.(code, this._readName());
+    });
+    this.el.roomCodeInput?.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter') document.getElementById('btn-room-join')?.click();
+    });
+    this.el.btnRoomReady?.addEventListener('click', () => {
+      const you = this.room?.players?.find((p) => p.id === this.roomYouId);
+      this.cb.onRoomReady?.(!you?.ready);
+    });
+    this.el.btnRoomStart?.addEventListener('click', () => this.cb.onRoomStart?.());
+    this.el.btnRoomReset?.addEventListener('click', () => this.cb.onRoomReset?.());
+    this.el.btnRoomLeave?.addEventListener('click', () => this.cb.onRoomLeave?.());
+
     this.cb.onSettingsChange?.(this.settings);
   }
 
@@ -319,7 +424,7 @@ export class UI {
   }
 
   hideAllOverlays() {
-    ['rulebook', 'aiguide', 'progressScreen', 'settings', 'briefing', 'decision', 'pause'].forEach((name) =>
+    ['rulebook', 'aiguide', 'aiLab', 'progressScreen', 'settings', 'briefing', 'decision', 'pause'].forEach((name) =>
       this._show(name, false)
     );
     this.setEraTint(null);
@@ -360,6 +465,132 @@ export class UI {
   openSettings() {
     this._openCodex('settings');
     this._renderSettings();
+  }
+
+  openAiLab() {
+    this._openCodex('aiLab');
+    const req = ++this._aiLabRequest;
+    renderAiLab(this.el.aiLabBody, {
+      getPlayerKey: () =>
+        this.cb.getPlayerKey?.() || localStorage.getItem('arena.playerKey.v1') || 'anonymous',
+    }).catch((err) => {
+      if (req !== this._aiLabRequest) return;
+      this.el.aiLabBody.innerHTML = `<section class="codex-sec"><div class="ai-honesty warn">AI Lab failed to load: ${escapeHtml(err?.message || 'error')}</div></section>`;
+    });
+  }
+
+  // ---- friends room UI ----
+
+  setRoom(room, youId) {
+    this.room = room || null;
+    if (room && youId) this.roomYouId = youId;
+    if (!room) {
+      this.roomYouId = null;
+      this.roomError = '';
+    }
+    this._syncRoomUI();
+  }
+
+  setRoomError(text) {
+    this.roomError = text || '';
+    this._syncRoomUI();
+  }
+
+  _syncRoomUI() {
+    const panel = this.el.roomPanel;
+    if (!panel) return;
+    const inRoom = !!this.room;
+    panel.classList.toggle('hidden', !(this.selectedMode === 'multiplayer' || inRoom));
+    this.el.roomLobby?.classList.toggle('hidden', inRoom);
+    this.el.roomActive?.classList.toggle('hidden', !inRoom);
+    if (this.el.roomError) {
+      this.el.roomError.textContent = this.roomError;
+      this.el.roomError.classList.toggle('hidden', !this.roomError);
+    }
+    if (this.el.btnStart) {
+      this.el.btnStart.disabled = inRoom;
+      this.el.btnStart.textContent = inRoom ? 'IN ROOM · USE LOBBY CONTROLS' : 'ENTER ARENA';
+    }
+    if (inRoom) this._renderRoom();
+  }
+
+  _renderRoom() {
+    const room = this.room;
+    if (!room) return;
+    const youId = this.roomYouId;
+    const hostId = room.host_id;
+    const isHost = !!hostId && hostId === youId;
+    const inMatch = room.phase !== 'lobby';
+    const players = room.players || [];
+    const you = players.find((p) => p.id === youId);
+    const allReady = players.length > 0 && players.every((p) => p.ready && p.connected);
+
+    if (this.el.roomCodeDisplay) {
+      this.el.roomCodeDisplay.textContent = String(room.code || '').split('').join(' ');
+    }
+    if (this.el.roomPhase) {
+      this.el.roomPhase.textContent = inMatch ? 'MATCH IN PROGRESS' : 'LOBBY';
+      this.el.roomPhase.classList.toggle('live', inMatch);
+    }
+    if (this.el.roomPlayers) {
+      this.el.roomPlayers.innerHTML = players
+        .map((p) => {
+          const isYou = p.id === youId;
+          const badges = [
+            p.host ? '<em class="room-host">HOST</em>' : '',
+            isYou ? '<em class="room-you">YOU</em>' : '',
+            !p.connected ? '<em class="room-off">RECONNECTING</em>' : '',
+            !inMatch
+              ? `<em class="${p.ready ? 'room-ready' : 'room-notready'}">${p.ready ? 'READY' : 'NOT READY'}</em>`
+              : '',
+          ].join('');
+          const kick =
+            isHost && !inMatch && !isYou
+              ? `<button type="button" class="room-kick" data-kick="${escapeHtml(p.id)}" title="Remove player">KICK</button>`
+              : '';
+          return `<li class="${isYou ? 'you' : ''}${p.connected ? '' : ' offline'}">
+            <span class="room-avatar">${escapeHtml(String(p.name || 'H').slice(0, 1).toUpperCase())}</span>
+            <b>${escapeHtml(p.name || 'Hero')}</b>
+            <span class="room-badges">${badges}</span>
+            ${kick}
+          </li>`;
+        })
+        .join('');
+      this.el.roomPlayers.querySelectorAll('.room-kick').forEach((btn) => {
+        btn.addEventListener('click', () => this.cb.onRoomKick?.(btn.dataset.kick));
+      });
+    }
+
+    if (this.el.btnRoomReady) {
+      this.el.btnRoomReady.classList.toggle('hidden', inMatch);
+      this.el.btnRoomReady.textContent = you?.ready ? 'UNREADY' : 'READY';
+      this.el.btnRoomReady.disabled = false;
+    }
+    if (this.el.btnRoomStart) {
+      this.el.btnRoomStart.classList.toggle('hidden', !isHost || inMatch);
+      this.el.btnRoomStart.disabled = !allReady;
+      this.el.btnRoomStart.title = allReady
+        ? 'Start the 180-second room match'
+        : 'Every connected player must be ready first';
+    }
+    if (this.el.btnRoomReset) {
+      this.el.btnRoomReset.classList.toggle('hidden', !isHost || (!inMatch && !players.some((p) => p.ready)));
+      this.el.btnRoomReset.textContent = inMatch ? 'RETURN TO LOBBY' : 'RESET READY';
+    }
+    if (this.el.roomStatus) {
+      let status;
+      if (inMatch) status = 'Match in progress — 180-second room PvP over this backend.';
+      else if (isHost) {
+        status = allReady
+          ? 'Everyone is ready — start the match!'
+          : 'Waiting for every connected player to ready up.';
+      } else {
+        status = you?.ready
+          ? 'You are ready. Waiting for the host to start.'
+          : 'Press READY when you are set.';
+      }
+      this.el.roomStatus.textContent = status;
+    }
   }
 
   _renderSettings() {
@@ -426,6 +657,7 @@ export class UI {
     this._show('menu', false);
     this._show('rulebook', name === 'rulebook');
     this._show('aiguide', name === 'aiguide');
+    this._show('aiLab', name === 'aiLab');
     this._show('progressScreen', name === 'progressScreen');
     this._show('settings', name === 'settings');
     const panel = this.el[name].querySelector('.codex-panel');
@@ -435,9 +667,11 @@ export class UI {
   closeCodex() {
     this._show('rulebook', false);
     this._show('aiguide', false);
+    this._show('aiLab', false);
     this._show('progressScreen', false);
     this._show('settings', false);
     this._show('menu', true);
+    this._syncRoomUI();
   }
 
   showMenu() {
@@ -450,6 +684,7 @@ export class UI {
     this.setObjective(null);
     this.setBoss(null);
     this._syncLevelSelect();
+    this._syncRoomUI();
   }
 
   showGame() {
@@ -469,7 +704,10 @@ export class UI {
     this.el.touch.classList.toggle('hidden', visible || !IS_TOUCH);
   }
 
-  showGameOver({ title, win, score, kills, time, xp, extra = [], achievements = [], nextLevel = null }, leaders) {
+  showGameOver(
+    { title, win, score, kills, time, xp, extra = [], achievements = [], nextLevel = null, mode = 'story' },
+    leaders
+  ) {
     this._show('gameover', true);
     this._show('hud', false);
     this._show('touch', false);
@@ -478,6 +716,9 @@ export class UI {
     this.setClues(null);
     this._show('briefing', false);
     this._show('decision', false);
+    this.showMlAdvice(null);
+    const again = document.getElementById('btn-again');
+    if (again) again.textContent = mode === 'multiplayer' && this.room ? 'RETURN TO LOBBY' : 'PLAY AGAIN';
     this.el.gameoverTitle.textContent = title;
     this.el.gameoverTitle.classList.toggle('win', win === true);
     this.el.gameoverTitle.classList.toggle('lose', win === false);
@@ -517,6 +758,32 @@ export class UI {
     }
 
     this.renderLeaderboard(leaders);
+  }
+
+  showMlAdvice(rec) {
+    const el = this.el.finalMl;
+    if (!el) return;
+    if (!rec) {
+      el.innerHTML = '';
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    const probs = Object.entries(rec.probabilities || {})
+      .map(([k, v]) => `${escapeHtml(k)} ${(Number(v) * 100).toFixed(0)}%`)
+      .join(' · ');
+    const stat = rec.fallback
+      ? `heuristic score ${Number(rec.heuristic_score ?? 0).toFixed(3)}`
+      : `confidence ${rec.confidence === null || rec.confidence === undefined ? '—' : `${(rec.confidence * 100).toFixed(1)}%`}${probs ? ` (${probs})` : ''}`;
+    el.innerHTML = `
+      <div class="final-ml-head">
+        <span>ML ADVISORY · NEXT RUN DIFFICULTY</span>
+        <em class="${rec.fallback ? 'fallback' : 'model'}">${rec.fallback ? 'FALLBACK RULE' : 'ML MODEL'}</em>
+      </div>
+      <b>${escapeHtml(String(rec.label || '').toUpperCase())} · ×${escapeHtml(rec.recommended_difficulty ?? '—')}</b>
+      <span>${escapeHtml(rec.label_description || '')}</span>
+      <small>${escapeHtml(stat)} · ${escapeHtml(rec.feature_basis || '')} · advisory only — never changes combat or multiplayer.</small>
+    `;
   }
 
   renderLeaderboard(rows) {

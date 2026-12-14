@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Superhero Arena emblem">
+  <defs>
+    <linearGradient id="sa-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16233f" />
+      <stop offset="1" stop-color="#070b16" />
+    </linearGradient>
+    <linearGradient id="sa-shield" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#45e0ff" />
+      <stop offset="0.55" stop-color="#7a5cff" />
+      <stop offset="1" stop-color="#ff7a3d" />
+    </linearGradient>
+    <linearGradient id="sa-bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff2a8" />
+      <stop offset="1" stop-color="#ffb020" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#sa-bg)" />
+  <path d="M64 9 L110 25 V59 C110 87 91 107 64 119 C37 107 18 87 18 59 V25 Z" fill="url(#sa-shield)" />
+  <path d="M64 20 L101 33 V59 C101 81 86 97 64 107 C42 97 27 81 27 59 V33 Z" fill="#0a1022" />
+  <path d="M73 29 L43 68 H60 L53 99 L87 57 H69 L79 29 Z" fill="url(#sa-bolt)" stroke="#0a1022" stroke-width="2" stroke-linejoin="round" />
+  <circle cx="34" cy="38" r="2.4" fill="#ffffff" opacity="0.85" />
+  <circle cx="94" cy="34" r="1.9" fill="#9fe9ff" opacity="0.9" />
+  <circle cx="98" cy="86" r="2" fill="#ffd08a" opacity="0.85" />
+</svg>

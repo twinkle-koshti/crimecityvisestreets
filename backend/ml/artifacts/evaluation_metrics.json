@@ -1,0 +1,131 @@
+{
+  "trained_at": "2026-12-14T11:57:14.004166+00:00",
+  "model_version": "1.0.0",
+  "selected_model": "logistic_regression",
+  "candidate_cv": {
+    "logistic_regression": {
+      "cv_accuracy_mean": 0.9135,
+      "cv_accuracy_std": 0.0303,
+      "cv_f1_macro_mean": 0.9138,
+      "cv_f1_macro_std": 0.0303
+    },
+    "random_forest": {
+      "cv_accuracy_mean": 0.8823,
+      "cv_accuracy_std": 0.0301,
+      "cv_f1_macro_mean": 0.883,
+      "cv_f1_macro_std": 0.0297
+    }
+  },
+  "train_rows": 960,
+  "test_rows": 240,
+  "class_counts": {
+    "easy": 403,
+    "hard": 396,
+    "standard": 401
+  },
+  "test_accuracy": 0.9,
+  "test_balanced_accuracy": 0.8996,
+  "test_f1_macro": 0.9002,
+  "test_precision_macro": 0.9039,
+  "test_recall_macro": 0.8996,
+  "confusion_matrix": {
+    "labels": [
+      "easy",
+      "hard",
+      "standard"
+    ],
+    "matrix": [
+      [
+        78,
+        0,
+        3
+      ],
+      [
+        0,
+        68,
+        11
+      ],
+      [
+        8,
+        2,
+        70
+      ]
+    ]
+  },
+  "classification_report": {
+    "easy": {
+      "precision": 0.907,
+      "recall": 0.963,
+      "f1-score": 0.9341,
+      "support": 81.0
+    },
+    "hard": {
+      "precision": 0.9714,
+      "recall": 0.8608,
+      "f1-score": 0.9128,
+      "support": 79.0
+    },
+    "standard": {
+      "precision": 0.8333,
+      "recall": 0.875,
+      "f1-score": 0.8537,
+      "support": 80.0
+    },
+    "accuracy": 0.9,
+    "macro avg": {
+      "precision": 0.9039,
+      "recall": 0.8996,
+      "f1-score": 0.9002,
+      "support": 240.0
+    },
+    "weighted avg": {
+      "precision": 0.9036,
+      "recall": 0.9,
+      "f1-score": 0.9003,
+      "support": 240.0
+    }
+  },
+  "interpretability": {
+    "kind": "standardized_coefficients",
+    "classes": [
+      "easy",
+      "hard",
+      "standard"
+    ],
+    "values": {
+      "easy": {
+        "player_level": -0.6959,
+        "kills": -0.5326,
+        "deaths": 1.6441,
+        "accuracy": -1.8257,
+        "avg_survival_s": -1.7931,
+        "mission_completion_rate": -2.4816,
+        "damage_received": 1.5879,
+        "ability_usage_per_min": -0.3674
+      },
+      "hard": {
+        "player_level": 0.8018,
+        "kills": 0.6949,
+        "deaths": -1.8521,
+        "accuracy": 2.037,
+        "avg_survival_s": 1.294,
+        "mission_completion_rate": 2.7355,
+        "damage_received": -1.1208,
+        "ability_usage_per_min": 0.4024
+      },
+      "standard": {
+        "player_level": -0.1059,
+        "kills": -0.1624,
+        "deaths": 0.208,
+        "accuracy": -0.2112,
+        "avg_survival_s": 0.4991,
+        "mission_completion_rate": -0.2539,
+        "damage_received": -0.467,
+        "ability_usage_per_min": -0.035
+      }
+    }
+  },
+  "dataset_label": "SYNTHETIC_GENERATED_DATASET_NOT_REAL_PLAYER_DATA",
+  "dataset_rows": 1200,
+  "note": "Metrics are measured on a held-out split of synthetic data, not real player data."
+}

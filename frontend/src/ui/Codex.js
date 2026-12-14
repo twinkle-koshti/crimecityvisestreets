@@ -244,12 +244,23 @@ export function renderRulebook(el) {
     },
     {
       title: 'MULTIPLAYER',
-      tag: 'LAN ARENA',
+      tag: 'FRIENDS ROOM · LAN',
       rows: [
-        ['Objective', 'Free-for-all brawl with other players connected to the same backend.'],
         [
-          'How to start',
-          'Pick <b>MULTIPLAYER</b>, keep the default LAN server, press <b>ENTER ARENA</b> and wait for the <b>ONLINE</b> connection pill. Open the same page on another device/browser to join.',
+          'Objective',
+          'Brawl other players connected to the same backend — either as a private Friends Room (up to 4 players, 6-character code) or the classic open Free Brawl.',
+        ],
+        [
+          'How to start a room',
+          'Pick <b>MULTIPLAYER</b>, type a nickname and press <b>CREATE ROOM</b>. Share the 6-character code; friends enter it under <b>FRIENDS ROOM</b> and press <b>JOIN ROOM</b>. Everyone toggles <b>READY</b>, then the host presses <b>START MATCH</b>.',
+        ],
+        [
+          'Host controls',
+          'The host can start the match once every connected player is ready, reset the room back to the lobby, or kick an offline/trolling player in the lobby.',
+        ],
+        [
+          'Classic free brawl',
+          'To keep the original behaviour, picking <b>MULTIPLAYER</b> and pressing <b>ENTER ARENA</b> without joining a room still enters the shared open arena.',
         ],
         [
           'How to play',
@@ -305,32 +316,32 @@ export function renderRulebook(el) {
 
   const heroRows = CONFIG.heroes
     .map(
-      (h) => `<tr><td><b>${esc(h.name)}</b></td><td>${['Scout', 'Guardian', 'Striker'][CONFIG.heroes.indexOf(h)]}</td><td><span class="core-pill" style="--core:#${h.accent.toString(16).padStart(6, '0')}">#${h.accent.toString(16).padStart(6, '0')}</span></td><td>Same HP, speed and abilities as every hero.</td></tr>`
+      (h) => `<tr><td><b>${esc(h.name)}</b></td><td>${esc(h.role)}</td><td><span class="core-pill" style="--core:#${h.accent.toString(16).padStart(6, '0')}">#${h.accent.toString(16).padStart(6, '0')}</span></td><td>${esc(h.desc)}</td></tr>`
     )
     .join('');
 
   const pages = [
     {
       title: 'Introduction & Main Objective',
-      html: `<p><b>Superhero Arena 3D</b> is a free, local, original 3D arena action game. You play as one of three original heroes — <b>Blaze</b>, <b>Volt</b> or <b>Nova</b> — in a neon arena full of smart Voidbots, the three-phase boss NEXUS-9 and an optional support drone, AEGIS.</p>
+      html: `<p><b>Superhero Arena 3D</b> is a free, local, original 3D arena action game. You play as one of three original cartoon heroes — <b>Blaze</b> (Flame Striker), <b>Volt</b> (Storm Scout) or <b>Nova</b> (Cosmic Guardian) — in a neon arena full of smart Voidbots, the three-phase boss NEXUS-9 and AEGIS, a cute floating AI companion.</p>
       <h4>MAIN OBJECTIVE</h4>
       ${ul([
         '<b>Story:</b> clear all six campaign levels and defeat NEXUS-9 to become Arena Champion.',
         '<b>Survival:</b> survive four minutes of escalating waves.',
         '<b>Boss Battle:</b> defeat NEXUS-9 through its three combat phases.',
         '<b>Training:</b> learn movement, aiming and cooldowns against harmless dummies.',
-        '<b>Multiplayer:</b> brawl with other heroes over your LAN for three minutes.',
+        '<b>Multiplayer:</b> create or join a 6-character Friends Room (up to 4 players) or use the open Free Brawl.',
         'Earn XP, level up, unlock permanent upgrades and collect achievements along the way.',
       ])}
-      <p>Everything runs in your browser with Three.js and a small local Python (FastAPI + SQLite) server for profiles, leaderboards and LAN multiplayer. No account, paid service or cloud AI is used.</p>
-      <p class="muted">All gameplay AI is local, rule-based code. The full decision logic is described in the AI Guide.</p>`,
+      <p>Everything runs in your browser with Three.js and a small local Python (FastAPI + SQLite) server for profiles, leaderboards, a trained advisory ML model, data analytics and LAN multiplayer. No account, paid service or cloud AI is used.</p>
+      <p class="muted">All realtime gameplay AI is local, rule-based code. A separate, honestly-labelled ML advisory model (trained on synthetic data) suggests the next run's difficulty and is documented in the AI LAB screen and AI Guide.</p>`,
     },
     {
       title: 'Hero Selection',
-      html: `<p>Pick a hero card in the main menu before pressing <b>ENTER ARENA</b>. The selected card is highlighted.</p>
-      <div class="table-wrap"><table class="rule-table"><thead><tr><th>Hero</th><th>Role label</th><th>Accent</th><th>Gameplay</th></tr></thead><tbody>${heroRows}</tbody></table></div>
-      <p>Hero choice changes the suit colours, armour trim and energy accent only. All three heroes share the same <b>${P.maxHp} HP</b>, movement speeds, punch, bolt and Nova cooldowns and damage.</p>
-      <p class="muted">Heroes and all 3D assets are original procedural geometry built in code. No copyrighted characters are used.</p>`,
+      html: `<p>Pick a hero card in the main menu before pressing <b>ENTER ARENA</b>. The selected card is highlighted and each hero has an original cartoon portrait.</p>
+      <div class="table-wrap"><table class="rule-table"><thead><tr><th>Hero</th><th>Role label</th><th>Accent</th><th>Identity</th></tr></thead><tbody>${heroRows}</tbody></table></div>
+      <p>Hero choice changes the cartoon model, colours, costume details and energy accent. All three heroes share the same <b>${P.maxHp} HP</b>, movement speeds, punch, bolt and Nova cooldowns and damage.</p>
+      <p class="muted">Heroes, AEGIS and all 3D assets are original procedural/modelled-in-code designs. No copyrighted characters are used.</p>`,
     },
     {
       title: 'PC Controls',
@@ -445,9 +456,19 @@ export function renderRulebook(el) {
     {
       title: 'Multiplayer Rules',
       html: `${kv(multiplayerRows)}
+      <h4>FRIENDS ROOM FLOW</h4>
+      ${ul([
+        'Room codes are <b>6 characters</b> (letters + digits, no confusing 0/O/1/I). Maximum <b>4 players</b> per room.',
+        'The server is authoritative for joining, ready state, kick, room start, PvP hits and score. Invalid actions return a visible room error.',
+        '<b>Ready / Unready</b> is toggled per player; the host can start only when every connected player is ready.',
+        'If a player disconnects mid-room they keep their slot for a <b>20 second grace period</b> and the client auto-reconnects with a saved session token. After the grace period the room cleans up the player.',
+        'Empty rooms are removed by a background cleanup task; the host returning to the lobby sends everyone back.',
+      ])}
       <h4>CONNECTION & FAIR PLAY</h4>
       ${ul([
-        'Players connect through the local WebSocket server on port 8000 (same machine or LAN). The HUD shows ONLINE and the player count.',
+        'Players connect through the local WebSocket server on port 8000. The HUD shows ONLINE and the player count.',
+        'Same-computer testing: open two browser tabs. LAN testing: open the game on another device using your PC LAN IP (e.g. <code>http://192.168.x.x:5173</code> with backend on port 8000 reachable).',
+        '<b>Internet play</b> requires the FastAPI backend to be publicly reachable (for example a free tunnel or hosting you set up yourself) — it does not work while the backend only listens on localhost. No paid matchmaking service is used.',
         'Each client predicts its own hero and interpolates remote heroes; positions are sent at ' + CONFIG.net.sendHz + ' updates/s.',
         'The server rate-limits updates and rejects impossible movement speed.',
         'PvP attacks are server-validated: Punch 12 dmg within 2.6 u (0.35s cooldown), Nova 22 dmg within 6.0 u (4.5s cooldown). The server applies damage, broadcasts pvphit and grants score for confirmed hits plus a KO bonus.',
@@ -551,9 +572,13 @@ export function renderAiGuide(el) {
 
   const html = `
     <div class="ai-honesty">
-      <b>Honest note:</b> All gameplay AI in Superhero Arena 3D is <b>local, rule-based decision code</b> —
+      <b>Honest note:</b> All realtime gameplay AI in Superhero Arena 3D is <b>local, rule-based decision code</b> —
       finite state machines, threshold checks and a small bounded difficulty controller that runs inside your browser.
-      It is <b>not</b> a cloud LLM or machine-learning model, makes <b>zero</b> network or API calls during combat, and works fully offline.
+      It is <b>not</b> a cloud LLM, makes <b>zero</b> network or API calls during combat, and works fully offline.
+      A separate <b>real machine-learning model</b> (scikit-learn Logistic Regression trained on a clearly-labelled
+      <b>synthetic</b> dataset) only produces an <b>advisory</b> next-run difficulty suggestion through FastAPI; it never
+      controls realtime combat or multiplayer outcomes. See section 5 and the <b>AI LAB</b> screen for the pipeline,
+      metrics and live analytics dashboard.
     </div>
 
     <section class="codex-sec">
@@ -631,11 +656,32 @@ export function renderAiGuide(el) {
       ])}
       <p class="muted">The current difficulty value is readable in the browser console via <code>window.__arena.match.director.difficulty</code> if you want to verify it.</p>
     </section>
+
+    <section class="codex-sec">
+      <h3><span>5</span>MACHINE LEARNING ADVISORY MODEL</h3>
+      <p>A genuine Python ML pipeline lives in <code>backend/ml/</code> and <code>backend/app/ml/</code>. It is intentionally <b>separate</b> from realtime combat AI.</p>
+      <div class="two-col">
+        <div><h4>PIPELINE</h4>${ul([
+          '<b>Dataset:</b> 1200 synthetic gameplay profiles generated with a fixed seed (42) by <code>ml/generate_data.py</code>. It is labelled <code>SYNTHETIC_GENERATED_DATASET_NOT_REAL_PLAYER_DATA</code> — never presented as real player data.',
+          '<b>Features (8):</b> player_level, kills, deaths, accuracy, avg_survival_s, mission_completion_rate, damage_received, ability_usage_per_min.',
+          '<b>Labels:</b> advisory difficulty class easy / standard / hard, mapped to multipliers 0.85 / 1.0 / 1.15.',
+          '<b>Training:</b> <code>ml/train_model.py</code> compares a scaled LogisticRegression pipeline against RandomForest with 5-fold cross-validation, then evaluates the winner on a stratified 80/20 held-out split (960 train / 240 test).',
+        ])}</div>
+        <div><h4>HONEST METRICS & USE</h4>${ul([
+          '<b>Selected model:</b> Logistic Regression (model_version 1.0.0), saved locally as <code>difficulty_model.joblib</code>.',
+          '<b>Held-out test (synthetic data):</b> accuracy 0.90, balanced accuracy 0.8996, macro F1 0.9002.',
+          '<b>Cross-validation:</b> LogisticRegression accuracy 0.9135 ± 0.0303; RandomForest 0.8823 ± 0.0301.',
+          '<b>Inference:</b> FastAPI calls the Python inference module. If the joblib file is missing or corrupt, it safely returns a documented rule-based fallback heuristic (never crashes).',
+          '<b>Advisory only:</b> predictions appear on the results screen and AI LAB — they recommend the next run difficulty and never control combat or multiplayer.',
+        ])}</div>
+      </div>
+      <p class="muted">Endpoints: <code>GET /api/ml/info</code>, <code>POST /api/ml/predict</code>, <code>GET /api/ml/recommend/{player_key}</code>, <code>GET /api/analytics/summary</code>, <code>GET /api/analytics/csv</code>, <code>GET /api/analytics/chart/{name}.png</code>. Open <b>AI LAB</b> in the menu for the full documentation page, charts and CSV export.</p>
+    </section>
   `;
   el.innerHTML = html;
   paginateExistingSections(
     el,
-    ['Voidbot AI', 'NEXUS-9 Boss AI', 'AEGIS Companion AI', 'Adaptive Difficulty Director'],
+    ['Voidbot AI', 'NEXUS-9 Boss AI', 'AEGIS Companion AI', 'Adaptive Difficulty Director', 'ML Advisory Model'],
     'AI SYSTEM'
   );
 }

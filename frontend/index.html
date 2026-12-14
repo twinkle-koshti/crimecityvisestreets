@@ -4,9 +4,29 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0a0d16" />
-    <title>Superhero Arena 3D</title>
+    <meta
+      name="description"
+      content="Superhero Arena 3D — a free local Three.js arena brawler with rule-based game AI, a real scikit-learn advisory difficulty model, pandas analytics and 6-character-code friends rooms."
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Superhero Arena" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Superhero Arena 3D — AI Arena Brawler</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
   </head>
   <body>
+    <div id="loading" role="status" aria-live="polite">
+      <div class="loading-card">
+        <img class="loading-emblem" src="/favicon.svg" alt="" width="88" height="88" />
+        <b>SUPERHERO <span>ARENA</span> 3D</b>
+        <span id="loading-text">Loading arena…</span>
+      </div>
+    </div>
     <div id="app"></div>
 
     <div id="hud" class="hidden">
@@ -90,7 +110,10 @@
 
     <div id="menu" class="screen">
       <div class="menu-panel">
-        <h1>SUPERHERO <span>ARENA</span> 3D</h1>
+        <h1>
+          <img class="brand-emblem" src="/favicon.svg" alt="" width="42" height="42" />
+          <span class="brand-title">SUPERHERO <span>ARENA</span> 3D</span>
+        </h1>
         <p class="tagline">Smart Voidbots, a three-phase boss and an AI wingman — survive the neon arena</p>
 
         <label class="field-label" for="name-input">CALLSIGN</label>
@@ -98,6 +121,33 @@
 
         <label class="field-label">GAME MODE</label>
         <div id="mode-cards" class="mode-cards"></div>
+
+        <div id="room-panel" class="room-panel hidden">
+          <label class="field-label">FRIENDS ROOM <span class="level-hint">6-CHAR CODE · UP TO 4 PLAYERS</span></label>
+          <div id="room-lobby" class="room-lobby">
+            <div class="room-entry">
+              <input id="room-code-input" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ROOM CODE" />
+              <button id="btn-room-join" class="btn small-btn" type="button">JOIN ROOM</button>
+              <button id="btn-room-create" class="btn small-btn primary" type="button">CREATE ROOM</button>
+            </div>
+            <p class="room-hint">LAN play: open this page on another device using this PC's local IP. Internet play needs the backend publicly reachable (not localhost); this project has no paid matchmaking.</p>
+          </div>
+          <div id="room-active" class="room-active hidden">
+            <div class="room-head">
+              <div><span class="room-code-label">ROOM CODE</span><b id="room-code-display">------</b></div>
+              <span id="room-phase" class="room-phase">LOBBY</span>
+            </div>
+            <ul id="room-players" class="room-players"></ul>
+            <div class="room-actions">
+              <button id="btn-room-ready" class="btn small-btn" type="button">READY</button>
+              <button id="btn-room-start" class="btn small-btn primary" type="button">START MATCH</button>
+              <button id="btn-room-reset" class="btn small-btn" type="button">RESET READY</button>
+              <button id="btn-room-leave" class="btn small-btn ghost" type="button">LEAVE ROOM</button>
+            </div>
+            <p id="room-status" class="room-status"></p>
+          </div>
+          <p id="room-error" class="room-error hidden"></p>
+        </div>
 
         <div id="level-select" class="level-select">
           <label class="field-label">STORY LEVEL <span id="level-hint" class="level-hint"></span></label>
@@ -119,6 +169,7 @@
         <div class="menu-utility">
           <button id="btn-rules" class="btn util-btn" type="button">RULES</button>
           <button id="btn-ai-guide" class="btn util-btn" type="button">AI GUIDE</button>
+          <button id="btn-ailab" class="btn util-btn" type="button">AI LAB</button>
           <button id="btn-progress" class="btn util-btn" type="button">PROGRESS</button>
           <button id="btn-settings" class="btn util-btn" type="button">SETTINGS</button>
         </div>
@@ -163,6 +214,19 @@
           <button id="btn-ai-back" class="btn small-btn" type="button">BACK TO MENU</button>
         </div>
         <div id="aiguide-body" class="codex-body"></div>
+      </div>
+    </div>
+
+    <div id="ailab" class="screen codex-screen hidden">
+      <div class="codex-panel">
+        <div class="codex-head">
+          <div>
+            <span class="codex-kicker">MACHINE LEARNING + DATA SCIENCE</span>
+            <h2>AI / ML LABORATORY</h2>
+          </div>
+          <button id="btn-ai-lab-back" class="btn small-btn" type="button">BACK TO MENU</button>
+        </div>
+        <div id="ailab-body" class="codex-body"></div>
       </div>
     </div>
 
@@ -237,6 +301,7 @@
         </div>
 
         <div id="final-extra" class="final-extra"></div>
+        <div id="final-ml" class="final-ml hidden"></div>
         <ul id="final-achievements" class="final-achievements"></ul>
 
         <div class="leaderboard-wrap">

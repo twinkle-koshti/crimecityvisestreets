@@ -1,3 +1,4 @@
+import asyncio
 import json
 import math
 import re
@@ -6,11 +7,13 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import db
+from . import analytics, db
+from .ml import inference
+from .rooms import SPAWN_POINTS, RoomError, RoomManager
 
 # Arena is 70x70 units, so the playable half-size (inside walls) is about 33.
 ARENA_LIMIT = 33.0
@@ -129,6 +132,9 @@ class RunReport(BaseModel):
     replay: bool = False
     upgrades: list[str] = Field(default_factory=list, max_length=8)
     decisions: list[RunDecision] = Field(default_factory=list, max_length=20)
+    ability_uses: int = Field(default=0, ge=0, le=5000)
+    missions_total: int = Field(default=0, ge=0, le=100)
+    win: bool | None = None
 
     @field_validator("player_name")
     @classmethod
@@ -159,6 +165,19 @@ class RunReport(BaseModel):
         return seen
 
 
+class PredictRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    player_level: float | None = None
+    kills: float | None = None
+    deaths: float | None = None
+    accuracy: float | None = None
+    avg_survival_s: float | None = None
+    mission_completion_rate: float | None = None
+    damage_received: float | None = None
+    ability_usage_per_min: float | None = None
+
+
 class ClientConn:
     __slots__ = (
         "id",
@@ -173,6 +192,8 @@ class ClientConn:
         "last_state",
         "cooldowns",
         "pvp_score",
+        "room_code",
+        "room_token",
     )
 
     def __init__(self, pid: str, ws: WebSocket):
@@ -188,6 +209,11 @@ class ClientConn:
         self.last_state = 0.0
         self.cooldowns: dict[str, float] = {}
         self.pvp_score = 0
+        self.room_code: str | None = None
+        self.room_token: str | None = None
+
+
+room_manager = RoomManager()
 
 
 class Hub:
@@ -195,6 +221,7 @@ class Hub:
         self.clients: dict[str, ClientConn] = {}
 
     def snapshot(self) -> dict:
+        # Only free-brawl (non-room) clients are visible in the legacy global snapshot.
         return {
             c.id: {
                 "n": c.name,
@@ -204,12 +231,19 @@ class Hub:
                 "a": c.anim,
             }
             for c in self.clients.values()
+            if c.room_code is None
         }
 
-    async def broadcast(self, payload: dict, exclude: str | None = None):
+    async def broadcast(self, payload: dict, exclude: str | None = None, room_code: str | None = None):
         dead = []
         for cid, client in list(self.clients.items()):
             if cid == exclude:
+                continue
+            if room_code is not None:
+                if client.room_code != room_code:
+                    continue
+            elif client.room_code is not None:
+                # Room members must not receive legacy free-brawl traffic.
                 continue
             try:
                 await client.ws.send_json(payload)
@@ -218,23 +252,99 @@ class Hub:
         for cid in dead:
             self.clients.pop(cid, None)
 
+    async def send(self, conn: ClientConn, payload: dict):
+        try:
+            await conn.ws.send_json(payload)
+        except Exception:
+            self.clients.pop(conn.id, None)
+
 
 hub = Hub()
+
+ROOM_CLEANUP_INTERVAL = 2.0
+
+
+def _room_update_payload(room) -> dict:
+    return {"type": "room_update", "room": room.snapshot()}
+
+
+async def _broadcast_room_update(room, exclude: str | None = None):
+    await hub.broadcast(_room_update_payload(room), exclude=exclude, room_code=room.code)
+
+
+def _public_room(room) -> dict:
+    payload = room.snapshot()
+    if room.phase == "playing":
+        payload["match"] = {
+            "mode": "multiplayer",
+            "arena": ARENA_LIMIT,
+            "match_s": 180,
+            "spawn_points": SPAWN_POINTS,
+        }
+    return payload
+
+
+async def _room_error(conn: ClientConn, action: str, code: str, message: str):
+    await hub.send(conn, {"type": "room_error", "action": action, "code": code, "message": message})
+
+
+def _room_and_member(conn: ClientConn):
+    if conn.room_code is None or conn.room_token is None:
+        return None, None
+    room = room_manager.rooms.get(conn.room_code)
+    if room is None:
+        return None, None
+    return room, room.members.get(conn.room_token)
+
+
+async def _expire_rooms():
+    events = room_manager.expire_disconnected()
+    for event in events:
+        room = event["room"]
+        if event["kind"] == "member_expired":
+            await hub.broadcast(
+                {"type": "leave", "id": event["member"].player_id, "reason": "reconnect_timeout"},
+                room_code=room.code,
+            )
+        elif event["kind"] == "room_update":
+            await _broadcast_room_update(room)
+        elif event["kind"] == "room_closed":
+            await hub.broadcast(
+                {"type": "room_closed", "code": room.code, "reason": "room_empty"},
+                room_code=room.code,
+            )
+
+
+async def _room_cleanup_loop():
+    while True:
+        await asyncio.sleep(ROOM_CLEANUP_INTERVAL)
+        try:
+            await _expire_rooms()
+        except Exception:
+            pass
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.init_db()
     db.log_event("server_start")
-    yield
-    db.log_event("server_stop")
+    cleanup_task = asyncio.create_task(_room_cleanup_loop())
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
+        try:
+            await cleanup_task
+        except (asyncio.CancelledError, Exception):
+            pass
+        db.log_event("server_stop")
 
 
-app = FastAPI(title="SuperheroArena3D API", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="SuperheroArena3D API", version="0.5.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3})(:\d+)?$",
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$",
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -257,10 +367,11 @@ def health():
     return {
         "status": "ok",
         "service": "SuperheroArena3D backend",
-        "version": "0.4.0",
+        "version": "0.5.0",
         "database": db_status,
         "server_events": events,
         "online_players": len(hub.clients),
+        "active_rooms": len(room_manager.rooms),
         "time": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -294,13 +405,289 @@ def report_match(report: MatchReport):
 def report_run(report: RunReport):
     db.upsert_player(report.player_id, report.player_name)
     result = db.record_run(report.player_id, report.player_name, report.model_dump())
-    return {"ok": True, **result}
+    # Advisory ML suggestion for the next run; never allowed to alter stored stats.
+    try:
+        recommendation = inference.recommend_for_player(report.player_id)
+    except Exception:
+        recommendation = None
+    return {"ok": True, **result, "ml_recommendation": recommendation}
+
+
+@app.get("/api/ml/info")
+def ml_info():
+    return inference.model_info()
+
+
+@app.post("/api/ml/predict")
+def ml_predict(payload: PredictRequest):
+    return inference.predict_difficulty(payload.model_dump(exclude_none=True))
+
+
+@app.get("/api/ml/recommend/{player_key}")
+def ml_recommend(player_key: str):
+    key = player_key.strip()[:64] or "anonymous"
+    return inference.recommend_for_player(key)
+
+
+@app.get("/api/analytics/summary")
+def analytics_summary():
+    return analytics.build_summary()
+
+
+@app.get("/api/analytics/csv")
+def analytics_csv():
+    csv_text = analytics.export_csv()
+    return Response(
+        content=csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="superhero_arena_runs.csv"'},
+    )
+
+
+@app.get("/api/analytics/chart/{name}.png")
+def analytics_chart(name: str):
+    png = analytics.build_chart(name)
+    if png is None:
+        return Response(status_code=404, content=b"Unknown chart")
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/progress/{player_key}")
 def progress(player_key: str):
     key = player_key.strip()[:64]
     return db.get_progress(key)
+
+
+ROOM_MESSAGE_KINDS = {
+    "create_room",
+    "join_room",
+    "reconnect_room",
+    "leave_room",
+    "ready",
+    "start_match",
+    "reset_room",
+    "kick_player",
+    "room_state",
+}
+
+
+async def handle_room_message(conn: ClientConn, kind: str, msg: dict, _now: float):
+    if kind == "create_room":
+        if conn.room_code:
+            return await _room_error(conn, kind, "already_in_room", "Leave your current room first.")
+        name = clean_name(msg.get("name") or conn.name)
+        try:
+            room, member = room_manager.create_room(conn.id, name)
+        except RoomError as exc:
+            return await _room_error(conn, kind, exc.code, exc.message)
+        conn.name = name
+        conn.room_code = room.code
+        conn.room_token = member.token
+        db.upsert_player(conn.id, name)
+        await hub.send(
+            conn,
+            {
+                "type": "room_joined",
+                "code": room.code,
+                "you_id": conn.id,
+                "token": member.token,
+                "rejoined": False,
+                "room": _public_room(room),
+            },
+        )
+        return
+
+    if kind == "join_room":
+        if conn.room_code:
+            return await _room_error(conn, kind, "already_in_room", "Leave your current room first.")
+        name = clean_name(msg.get("name") or conn.name)
+        try:
+            room, member = room_manager.join_room(msg.get("code"), conn.id, name)
+        except RoomError as exc:
+            return await _room_error(conn, kind, exc.code, exc.message)
+        conn.name = name
+        conn.room_code = room.code
+        conn.room_token = member.token
+        db.upsert_player(conn.id, name)
+        await hub.send(
+            conn,
+            {
+                "type": "room_joined",
+                "code": room.code,
+                "you_id": conn.id,
+                "token": member.token,
+                "rejoined": False,
+                "room": _public_room(room),
+            },
+        )
+        await hub.broadcast(
+            {
+                "type": "join",
+                "id": conn.id,
+                "n": name,
+                "p": SPAWN_POINTS[member.spawn],
+                "r": 0,
+                "hp": 100,
+                "a": "idle",
+            },
+            exclude=conn.id,
+            room_code=room.code,
+        )
+        await _broadcast_room_update(room, exclude=conn.id)
+        return
+
+    if kind == "reconnect_room":
+        if conn.room_code:
+            return await _room_error(conn, kind, "already_in_room", "Already in a room.")
+        name = clean_name(msg.get("name")) if msg.get("name") else None
+        try:
+            room, member, old_id = room_manager.reconnect_room(
+                msg.get("code"), msg.get("token"), conn.id, name
+            )
+        except RoomError as exc:
+            return await _room_error(conn, kind, exc.code, exc.message)
+        # Takeover: detach any older socket still attached to this room token.
+        for other_conn in list(hub.clients.values()):
+            if (
+                other_conn.id != conn.id
+                and other_conn.room_code == room.code
+                and other_conn.room_token == member.token
+            ):
+                other_conn.room_code = None
+                other_conn.room_token = None
+                await hub.send(other_conn, {"type": "session_replaced", "code": room.code})
+        conn.name = member.name
+        conn.room_code = room.code
+        conn.room_token = member.token
+        db.upsert_player(conn.id, conn.name)
+        await hub.send(
+            conn,
+            {
+                "type": "room_rejoined",
+                "code": room.code,
+                "you_id": conn.id,
+                "token": member.token,
+                "previous_id": old_id,
+                "rejoined": True,
+                "room": _public_room(room),
+            },
+        )
+        await hub.broadcast(
+            {
+                "type": "join",
+                "id": conn.id,
+                "n": conn.name,
+                "p": SPAWN_POINTS[member.spawn],
+                "r": 0,
+                "hp": 100,
+                "a": "idle",
+            },
+            exclude=conn.id,
+            room_code=room.code,
+        )
+        await _broadcast_room_update(room, exclude=conn.id)
+        return
+
+    if kind == "leave_room":
+        room, member = _room_and_member(conn)
+        if not room or not member:
+            return await _room_error(conn, kind, "not_in_room", "You are not in a room.")
+        code = room.code
+        old_id = conn.id
+        conn.room_code = None
+        conn.room_token = None
+        room_after, _removed = room_manager.leave_room(code, member.token)
+        await hub.send(conn, {"type": "room_left", "code": code})
+        await hub.broadcast({"type": "leave", "id": old_id, "reason": "left_room"}, room_code=code)
+        if room_after is not None:
+            await _broadcast_room_update(room_after)
+        return
+
+    if kind == "ready":
+        room, member = _room_and_member(conn)
+        if not room or not member:
+            return await _room_error(conn, kind, "not_in_room", "You are not in a room.")
+        try:
+            room, _member = room_manager.set_ready(room.code, member.token, msg.get("ready"))
+        except RoomError as exc:
+            return await _room_error(conn, kind, exc.code, exc.message)
+        await _broadcast_room_update(room)
+        return
+
+    if kind == "start_match":
+        room, member = _room_and_member(conn)
+        if not room or not member:
+            return await _room_error(conn, kind, "not_in_room", "You are not in a room.")
+        try:
+            room = room_manager.start_match(room.code, member.token)
+        except RoomError as exc:
+            return await _room_error(conn, kind, exc.code, exc.message)
+        for m in room.members.values():
+            c = hub.clients.get(m.player_id)
+            if c:
+                c.pvp_score = 0
+        snapshot = room.snapshot()
+        match_payload = {
+            "type": "match_start",
+            "code": room.code,
+            "mode": "multiplayer",
+            "arena": ARENA_LIMIT,
+            "match_s": 180,
+            "spawn_points": SPAWN_POINTS,
+            "players": [m.public() for m in room.members.values()],
+            "host_id": snapshot["host_id"],
+        }
+        await _broadcast_room_update(room)
+        await hub.broadcast(match_payload, room_code=room.code)
+        return
+
+    if kind == "reset_room":
+        room, member = _room_and_member(conn)
+        if not room or not member:
+            return await _room_error(conn, kind, "not_in_room", "You are not in a room.")
+        try:
+            room = room_manager.reset_room(room.code, member.token)
+        except RoomError as exc:
+            return await _room_error(conn, kind, exc.code, exc.message)
+        for m in room.members.values():
+            c = hub.clients.get(m.player_id)
+            if c:
+                c.pvp_score = 0
+        await _broadcast_room_update(room)
+        return
+
+    if kind == "kick_player":
+        room, member = _room_and_member(conn)
+        if not room or not member:
+            return await _room_error(conn, kind, "not_in_room", "You are not in a room.")
+        target_id = msg.get("player_id") or msg.get("id")
+        try:
+            room, target = room_manager.kick_member(room.code, member.token, target_id)
+        except RoomError as exc:
+            return await _room_error(conn, kind, exc.code, exc.message)
+        target_conn = hub.clients.get(target.player_id)
+        if target_conn and target_conn.room_token == target.token:
+            target_conn.room_code = None
+            target_conn.room_token = None
+            await hub.send(
+                target_conn,
+                {"type": "room_kicked", "code": room.code, "reason": "kicked_by_host"},
+            )
+        await hub.broadcast(
+            {"type": "leave", "id": target.player_id, "reason": "kicked"}, room_code=room.code
+        )
+        await _broadcast_room_update(room)
+        return
+
+    if kind == "room_state":
+        room, member = _room_and_member(conn)
+        if not room or not member:
+            return await _room_error(conn, kind, "not_in_room", "You are not in a room.")
+        await hub.send(conn, {"type": "room_update", "room": _public_room(room)})
 
 
 @app.websocket("/ws")
@@ -341,22 +728,44 @@ async def websocket_endpoint(ws: WebSocket):
             if kind == "join":
                 conn.name = clean_name(msg.get("name"))
                 db.upsert_player(conn.id, conn.name)
-                await hub.broadcast({"type": "name", "id": conn.id, "n": conn.name}, exclude=conn.id)
+                room, member = _room_and_member(conn)
+                if room and member:
+                    member.name = conn.name
+                    await _broadcast_room_update(room)
+                await hub.broadcast(
+                    {"type": "name", "id": conn.id, "n": conn.name},
+                    exclude=conn.id,
+                    room_code=conn.room_code,
+                )
             elif kind == "state":
                 await handle_state(conn, msg, now)
             elif kind == "attack":
                 await handle_attack(conn, msg, now)
             elif kind == "ping":
                 await ws.send_json({"type": "pong", "t": msg.get("t")})
+            elif kind in ROOM_MESSAGE_KINDS:
+                await handle_room_message(conn, kind, msg, now)
     except WebSocketDisconnect:
         pass
     finally:
+        room, member = _room_and_member(conn)
         hub.clients.pop(pid, None)
+        if room and member:
+            room_after, _disconnected = room_manager.mark_disconnected(room.code, member.token)
+            await hub.broadcast(
+                {"type": "leave", "id": pid, "reason": "disconnected"}, room_code=room.code
+            )
+            if room_after is not None:
+                await _broadcast_room_update(room_after)
         await hub.broadcast({"type": "leave", "id": pid})
         db.touch_player(pid)
 
 
 async def handle_state(conn: ClientConn, msg: dict, now: float):
+    if conn.room_code:
+        room = room_manager.rooms.get(conn.room_code)
+        if room is None or room.phase != "playing":
+            return
     if now - conn.last_state < STATE_MIN_INTERVAL:
         return
     pos = msg.get("p")
@@ -416,24 +825,47 @@ async def handle_state(conn: ClientConn, msg: dict, now: float):
             "a": anim,
         },
         exclude=conn.id,
+        room_code=conn.room_code,
     )
+
+
+def _pvp_targets(conn: ClientConn) -> list[ClientConn]:
+    if conn.room_code:
+        room = room_manager.rooms.get(conn.room_code)
+        if room is None:
+            return []
+        return [
+            hub.clients[m.player_id]
+            for m in room.members.values()
+            if m.connected and m.player_id != conn.id and m.player_id in hub.clients
+        ]
+    return [c for c in hub.clients.values() if c.id != conn.id and c.room_code is None]
 
 
 async def handle_attack(conn: ClientConn, msg: dict, now: float):
     kind = msg.get("kind")
     if kind not in ATTACK_COOLDOWNS:
         return
+    if conn.room_code:
+        room = room_manager.rooms.get(conn.room_code)
+        if room is None or room.phase != "playing":
+            await hub.send(conn, {"type": "attack_denied", "kind": kind, "reason": "not_playing"})
+            return
     if now - conn.cooldowns.get(kind, 0.0) < ATTACK_COOLDOWNS[kind]:
-        await conn.ws.send_json({"type": "attack_denied", "kind": kind})
+        await hub.send(conn, {"type": "attack_denied", "kind": kind})
         return
     conn.cooldowns[kind] = now
 
     # Relay the attack for visuals, then validate melee/special hits server-side.
-    await hub.broadcast({"type": "attack", "id": conn.id, "kind": kind}, exclude=conn.id)
+    await hub.broadcast(
+        {"type": "attack", "id": conn.id, "kind": kind},
+        exclude=conn.id,
+        room_code=conn.room_code,
+    )
 
     if kind in ATTACK_RANGE:
-        for other in list(hub.clients.values()):
-            if other.id == conn.id or other.hp <= 0:
+        for other in _pvp_targets(conn):
+            if other.hp <= 0:
                 continue
             distance = math.hypot(other.x - conn.x, other.z - conn.z)
             if distance <= ATTACK_RANGE[kind]:
@@ -454,5 +886,6 @@ async def handle_attack(conn: ClientConn, msg: dict, now: float):
                         "ko": ko_bonus > 0,
                         "score_gain": gain,
                         "attacker_score": conn.pvp_score,
-                    }
+                    },
+                    room_code=conn.room_code,
                 )

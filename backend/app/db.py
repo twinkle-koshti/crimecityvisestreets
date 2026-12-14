@@ -121,6 +121,17 @@ def _migrate(conn):
     """Additive-only schema upgrades; never drops or rewrites existing rows."""
     _ensure_column(conn, "progress", "level", "INTEGER NOT NULL DEFAULT 1")
     _ensure_column(conn, "missions", "level", "INTEGER NOT NULL DEFAULT 1")
+    # Analytics/ML columns on difficulty_stats. Legacy rows keep their original
+    # values and receive stats_version=0 plus nullable won=NULL so reports can
+    # distinguish old records from new ones instead of inventing data.
+    _ensure_column(conn, "difficulty_stats", "player_level", "INTEGER NOT NULL DEFAULT 1")
+    _ensure_column(conn, "difficulty_stats", "level", "INTEGER NOT NULL DEFAULT 1")
+    _ensure_column(conn, "difficulty_stats", "missions_total", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "difficulty_stats", "missions_completed", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "difficulty_stats", "ability_uses", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "difficulty_stats", "score", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "difficulty_stats", "won", "INTEGER")
+    _ensure_column(conn, "difficulty_stats", "stats_version", "INTEGER NOT NULL DEFAULT 0")
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS story_levels (
@@ -451,8 +462,9 @@ def record_run(player_key: str, player_name: str, report: dict) -> dict:
             """
             INSERT INTO difficulty_stats
                 (player_key, mode, kills, deaths, damage_taken, damage_dealt, accuracy,
-                 duration_s, difficulty, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 duration_s, difficulty, created_at, player_level, level, missions_total,
+                 missions_completed, ability_uses, score, won, stats_version)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 player_key,
@@ -465,6 +477,14 @@ def record_run(player_key: str, player_name: str, report: dict) -> dict:
                 float(report.get("duration_s", 0)),
                 float(report.get("difficulty", 1.0)),
                 now,
+                int(new_level),
+                mission_level,
+                int(report.get("missions_total", len(completed_missions))),
+                len(completed_missions),
+                int(report.get("ability_uses", 0)),
+                int(report.get("score", 0)),
+                None if report.get("win") is None else (1 if report.get("win") else 0),
+                1,
             ),
         )
 
@@ -479,3 +499,40 @@ def record_run(player_key: str, player_name: str, report: dict) -> dict:
         profile = _profile_from_conn(conn, player_key)
 
     return {"profile": profile, "new_achievements": new_achievements, "first_clear": first_clear}
+
+
+def get_difficulty_stats() -> list[dict]:
+    """All stored run records (newest last), joined with player display names."""
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT ds.*, COALESCE(NULLIF(p.name, ''), ds.player_key) AS player_name
+            FROM difficulty_stats ds
+            LEFT JOIN players p ON p.id = ds.player_key
+            ORDER BY ds.id ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def recent_difficulty_stats(player_key: str, limit: int = 10) -> list[dict]:
+    limit = max(1, min(100, int(limit)))
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM difficulty_stats
+            WHERE player_key = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (player_key, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_matches() -> list[dict]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT player_id, player_name, score, kills, duration_s, created_at FROM matches ORDER BY id ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]

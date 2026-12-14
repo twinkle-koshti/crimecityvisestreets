@@ -1,11 +1,14 @@
 import { CONFIG, WS_URL } from '../config.js';
 
+const ROOM_SESSION_KEY = 'arena.room.v1';
+
 // Thin WebSocket client.
 // - sends local position/health at a fixed rate (not every frame)
 // - reconnects automatically with a 3 second delay
+// - friends rooms: create/join/ready/start/leave/reconnect with a stored token
 export class Network {
   constructor(handlers) {
-    this.handlers = handlers; // onStatus, onWelcome, onJoin, onState, onName, onAttack, onPvpHit, onLeave
+    this.handlers = handlers;
     this.ws = null;
     this.id = null;
     this.connected = false;
@@ -13,6 +16,37 @@ export class Network {
     this.closedByUser = false;
     this.reconnectTimer = null;
     this._lastStateSent = 0;
+    this.roomSession = this._loadRoomSession();
+  }
+
+  _loadRoomSession() {
+    try {
+      const raw = sessionStorage.getItem(ROOM_SESSION_KEY);
+      const data = raw ? JSON.parse(raw) : null;
+      if (data && typeof data.code === 'string' && typeof data.token === 'string') return data;
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+
+  setRoomSession(code, token) {
+    if (!code || !token) return;
+    this.roomSession = { code, token };
+    try {
+      sessionStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(this.roomSession));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  clearRoomSession() {
+    this.roomSession = null;
+    try {
+      sessionStorage.removeItem(ROOM_SESSION_KEY);
+    } catch {
+      /* ignore */
+    }
   }
 
   connect(name) {
@@ -39,6 +73,14 @@ export class Network {
       this.connected = true;
       this.handlers.onStatus?.('online');
       this.join(this.name);
+      if (this.roomSession) {
+        this.send({
+          t: 'reconnect_room',
+          code: this.roomSession.code,
+          token: this.roomSession.token,
+          name: this.name,
+        });
+      }
     };
 
     this.ws.onmessage = (event) => {
@@ -70,6 +112,47 @@ export class Network {
           break;
         case 'pvphit':
           this.handlers.onPvpHit?.(msg);
+          break;
+        case 'room_joined':
+        case 'room_rejoined':
+          this.setRoomSession(msg.code, msg.token);
+          if (msg.type === 'room_joined') this.handlers.onRoomJoined?.(msg);
+          else this.handlers.onRoomRejoined?.(msg);
+          break;
+        case 'room_update':
+          this.handlers.onRoomUpdate?.(msg);
+          break;
+        case 'room_left':
+          this.clearRoomSession();
+          this.handlers.onRoomLeft?.(msg);
+          break;
+        case 'room_kicked':
+          this.clearRoomSession();
+          this.handlers.onRoomKicked?.(msg);
+          break;
+        case 'room_closed':
+          this.clearRoomSession();
+          this.handlers.onRoomClosed?.(msg);
+          break;
+        case 'room_error':
+          if (
+            msg.code === 'reconnect_failed' ||
+            msg.code === 'room_not_found' ||
+            msg.action === 'reconnect_room' ||
+            msg.action === 'join_room'
+          ) {
+            if (msg.action !== 'join_room' || msg.code === 'room_not_found') {
+              this.clearRoomSession();
+            }
+          }
+          this.handlers.onRoomError?.(msg);
+          break;
+        case 'match_start':
+          this.handlers.onMatchStart?.(msg);
+          break;
+        case 'session_replaced':
+          this.clearRoomSession();
+          this.handlers.onSessionReplaced?.(msg);
           break;
         default:
           break;
@@ -125,6 +208,41 @@ export class Network {
 
   sendAttack(kind) {
     this.send({ t: 'attack', kind });
+  }
+
+  // ---- friends rooms ----
+  createRoom(name) {
+    this.name = name || this.name;
+    this.send({ t: 'create_room', name: this.name });
+  }
+
+  joinRoom(code, name) {
+    this.name = name || this.name;
+    this.send({ t: 'join_room', code, name: this.name });
+  }
+
+  leaveRoom() {
+    this.send({ t: 'leave_room' });
+  }
+
+  setReady(ready) {
+    this.send({ t: 'ready', ready: !!ready });
+  }
+
+  startRoomMatch() {
+    this.send({ t: 'start_match' });
+  }
+
+  resetRoom() {
+    this.send({ t: 'reset_room' });
+  }
+
+  kickPlayer(playerId) {
+    this.send({ t: 'kick_player', player_id: playerId });
+  }
+
+  requestRoomState() {
+    this.send({ t: 'room_state' });
   }
 
   close() {
