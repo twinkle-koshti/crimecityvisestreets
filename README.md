@@ -485,6 +485,7 @@ VITE_API_BASE_URL=https://crime-city-vice-backend.onrender.com
 ### Backend configuration
 
 - Start command (Render): `uvicorn app.main:app --host 0.0.0.0 --port $PORT` with root directory `backend/`.
+- **Python runtime is pinned to `3.13.15`** by `backend/.python-version` (mirrored at the repo root). This is deliberate: `pandas==3.1.2` declares `numpy>=2.3.3` **only on Python ≥ 3.14**, which conflicts with the intentionally pinned `numpy==2.2.6`. On Python < 3.14, pandas only requires `numpy>=2.0.2`, so the existing pins resolve cleanly (verified with a fresh 3.13.15 virtualenv). Render resolves the version file relative to the service **Root Directory**, so keep it set to `backend`. As a guaranteed override, also set the `PYTHON_VERSION=3.13.15` environment variable in the Render dashboard. Do **not** raise NumPy to 2.3.3 to satisfy Python 3.14 — that diverges from the verified local environment.
 - CORS is an explicit allowlist in `backend/app/main.py`: `https://crimecityvisestreets.pages.dev`, the local dev ports (`5173`, `4173`, `8000` on `localhost`/`127.0.0.1`) plus a regex for loopback and private LAN origins. Add extra origins with `CORS_ALLOW_ORIGINS=https://a.example,https://b.example` (comma-separated; defaults are preserved). `allow_credentials=False` because the game uses no cookies or auth headers.
 - No secrets or credentials are required by the deployed backend.
 
