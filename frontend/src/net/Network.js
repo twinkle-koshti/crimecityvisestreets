@@ -1,6 +1,7 @@
-import { CONFIG, WS_URL } from '../config.js';
+import { WS_URL } from '../config.js';
 
 const ROOM_SESSION_KEY = 'arena.room.v1';
+const STATE_SEND_HZ = 10;
 
 // Thin WebSocket client.
 // - sends local position/health at a fixed rate (not every frame)
@@ -61,6 +62,10 @@ export class Network {
   }
 
   _open() {
+    if (!WS_URL) {
+      this.handlers.onStatus?.('offline');
+      return;
+    }
     this.handlers.onStatus?.('connecting');
     try {
       this.ws = new WebSocket(WS_URL);
@@ -194,7 +199,7 @@ export class Network {
 
   sendState(position, rot, hp, anim) {
     const now = performance.now();
-    if (now - this._lastStateSent < 1000 / CONFIG.net.sendHz) return;
+    if (now - this._lastStateSent < 1000 / STATE_SEND_HZ) return;
     this._lastStateSent = now;
     const r2 = (v) => Math.round(v * 100) / 100;
     this.send({

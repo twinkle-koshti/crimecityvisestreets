@@ -6,7 +6,7 @@ Crime City: Vice Streets is an original, fully playable Three.js + FastAPI brows
 
 ![Crime City: Vice Streets main menu](docs/screenshots-crime-city/01-main-menu.png)
 
-> **Scope note (this phase):** the game ships **without any AI/ML or Data Science features** — no ML models, player prediction/clustering, adaptive-difficulty ML, dashboards, datasets, ML APIs or extra Python services. Backend analytics/ML modules from the previous project are inert and unreferenced (see *Known limitations*). Progression is a normal SQLite-backed profile API, kept separate so future analytics can be added without rewriting gameplay.
+> **Scope note (current phase):** the game now ships with a **real, integrated AI/ML + Data Science layer** on top of the existing gameplay: genuine per-run telemetry, a reproducible Scikit-learn mission-outcome model used for an **advisory adaptive-difficulty** nudge, real-data KMeans player segmentation, and an in-game **Data Lab** dashboard computed only from stored rows (with explicit empty states). The committed model artifact is trained on a **clearly labelled synthetic demonstration dataset**; its metrics describe that dataset, not real players. Real-data training and segmentation exist but only activate when enough real runs are stored. Full details: [`AI_ML_DOCUMENTATION.md`](AI_ML_DOCUMENTATION.md), [`DATA_SCIENCE_DOCUMENTATION.md`](DATA_SCIENCE_DOCUMENTATION.md), [`MODEL_CARD.md`](MODEL_CARD.md), [`DATA_DICTIONARY.md`](DATA_DICTIONARY.md), [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ---
 
@@ -19,6 +19,7 @@ Crime City: Vice Streets is an original, fully playable Three.js + FastAPI brows
 - **Functional car theft & driving.** Walk up to any parked vehicle → **E — STEAL VEHICLE** (touch: INTERACT) → drive with full controls, follow camera, speed + vehicle-health HUD, engine audio and collisions → **F / EXIT** to get out safely. No static undrivable cars.
 - **Understandable parachute.** Pink **SKY LAUNCH** platforms with floating parachute beacons: step on the pad → launch → wait until airborne → **J / CHUTE** to deploy → steer → land safely. HUD shows altitude and deployment state; the camera follows your altitude so you never lose sight of the character.
 - **Readable minimap + contextual prompts.** A live minimap (player, visible enemies, objective, exit, gates, vehicles, launch pads, landmarks) with a toggleable legend, plus prompts that only appear for actions actually available right now. On touch devices prompts and tutorial text use the touch button names (INTERACT / TAKEDOWN / CHUTE / GAS…) instead of keyboard keys.
+- **Integrated AI/ML + Data Science layer (new).** Every run now records genuine telemetry (outcome, survival, guard encounters, strike attempts/hits, ability usage, damage, deaths, applied difficulty, failure cause). A reproducible **Scikit-learn** mission-outcome model powers an **advisory adaptive-difficulty** nudge, real-data **KMeans** player segmentation is available once enough players exist, and an in-game **Data Lab** dashboard renders real analytics with explicit empty states. The committed model artifact is trained on a **clearly labelled synthetic demonstration dataset** — its metrics describe that data, not real players. See §11.1 and the documentation files below.
 
 ---
 
@@ -199,7 +200,7 @@ Pink **SKY LAUNCH** platforms (e.g. SUNSET PLAZA, BEACH LAUNCH) are marked with 
 
 ## 8. UI / HUD
 
-- **Main menu:** original thief-vs-police emblem + **CRIME CITY / VICE STREETS** branding, tagline, Start Contract, Tutorial / Operatives / How to Play / Settings, live 3D coastal showcase with a neon CRIME CITY sign, wallet chips (coins, Vice Gems), backend sync status, theme and sound toggles. The **Mission Board** has 10 district tabs, region header and 10 contract cards per district (mini-map preview, objective, modifiers, guard count, difficulty pips, Ready/Locked/Done, best rating/time).
+- **Main menu:** original thief-vs-police emblem + **CRIME CITY / VICE STREETS** branding, tagline, Start Contract, Tutorial / Operatives / How to Play / **Data Lab** / Settings, live 3D coastal showcase with a neon CRIME CITY sign, wallet chips (coins, Vice Gems), backend sync status, theme and sound toggles, plus an **adaptive-difficulty chip** (band, predicted clear chance, guard-vision multiplier, synthetic/real-data badge). The **Mission Board** has 10 district tabs, region header and 10 contract cards per district (mini-map preview, objective, modifiers, guard count, difficulty pips, Ready/Locked/Done, best rating/time).
 - **HUD:** contract codename/name + objective, detection chip (UNDETECTED / SUSPICIOUS / SEARCHING / HUNTED / CRUISING), guard tracker with target/dead/alerted pips, coin/gem/time stats, vitality bar, ability chip with cooldown, mobility chip (vehicle km/h + health, or parachute altitude), guide chip (arrow + distance), tutorial card with step dots and SKIP, contextual prompt, minimap + legend, pause button. Touch devices get the MOVE stick + TAKEDOWN / ABILITY / JUMP / INTERACT buttons, and dedicated driving pedals while in a vehicle.
 - **Contextual prompts only for available actions:** `E — STEAL VEHICLE`, `E — ENTER GARAGE`, `E — ENTER SAFE HOUSE`, `E — SKY LAUNCH`, `E — EXIT AREA`, `E — ENTER MISSION`, `F — EXIT VEHICLE`, `J — DEPLOY PARACHUTE`, Space/click Takedown/Strike. On touch devices the key chips become the actual button names (STEAL / EXIT / ENTER / LAUNCH / TAKEDOWN / CHUTE…).
 - **Light & Dark themes** restyle every screen, chip, modal and HUD token; the choice persists and is applied pre-paint on reload.
@@ -237,17 +238,40 @@ Current screenshots: [`docs/screenshots-crime-city/`](docs/screenshots-crime-cit
 Progress is saved **locally** (`localStorage`: `shadowHunter.playerKey.v1`, `shadowHunter.profile.v1` — key names kept for save compatibility) and **server-side** via FastAPI + SQLite in `backend/`. Offline, the game falls back to a local mirror of the same rules and shows an offline sync chip; online it re-syncs.
 
 - Profile key: generated `hunter-<hex>` per browser, or `?player=<key>` in the URL.
-- Saved data: unlocked characters, selected character, coins/gems, totals, per-level completion/best time/rating/takedowns, settings (including `theme` and `tutorialCompleted`), run log.
+- API origin: `VITE_API_BASE_URL` at build time (production default in `.env.production`); local dev falls back to `http://127.0.0.1:8000`. See §16.
+- Saved data: unlocked characters, selected character, coins/gems, totals, per-level completion/best time/rating/takedowns, settings (including `theme` and `tutorialCompleted`), run log with per-run telemetry.
 
 | Method & path | Purpose |
 | --- | --- |
 | `GET /` | Service info (`Crime City: Vice Streets`) |
-| `GET /api/health` | Health check (`status`, `service`, `database`, `server_events`, `version`) |
+| `GET /api/health` | Health check (`status`, `service`, `database`, `server_events`, `recorded_runs`, `ml_model_loaded`, `version`) |
 | `GET /api/hunter/profile/{player_key}` | Fetch (or create default) profile |
 | `PUT /api/hunter/profile/{player_key}` | Update `selected_character`, `unlock_character`, `settings` |
-| `POST /api/hunter/run` | Submit a run result; validates unlocks and banks rewards + sequential unlocks |
+| `POST /api/hunter/run` | Submit a run result; validates unlocks, banks rewards + sequential unlocks, stores telemetry, and returns the next-mission `adaptive` recommendation |
+| `GET /api/ml/model` | Model metadata, held-out metrics, dataset origin and registry entry |
+| `POST /api/ml/predict` | Predict from raw pre-run features, or recommend for a player + mission |
+| `GET /api/ml/recommend/{player_key}` | Recommendation for a player/mission from stored history (and log the prediction) |
+| `GET /api/analytics/{summary,dataset,missions,trends,difficulty,survival,abilities,retention,segments}` | Real-data analytics for the in-game Data Lab |
+| `GET /api/analytics/export.csv` | Pseudonymised CSV export of stored runs |
 
-SQLite schema is **additive**: `init_db()` creates `hunter_profiles`, `hunter_levels`, `hunter_runs` with `CREATE TABLE IF NOT EXISTS` and never alters or drops legacy tables.
+SQLite schema is **additive**: `init_db()` creates `hunter_profiles`, `hunter_levels`, `hunter_runs`, `ml_predictions` and `ml_models` with `CREATE TABLE IF NOT EXISTS`, and adds new telemetry columns through `PRAGMA table_info` + `ALTER TABLE` only when missing. Existing profiles, rows and legacy tables are never dropped or rewritten.
+
+### 11.1 Telemetry, AI/ML & Data Science
+
+The gameplay client measures, per run: completion/failure, survival time, guard encounters, takedown attempts/hits (strike accuracy), ability uses, damage taken, deaths, alerts, objective type, timed-mission flag, applied difficulty + multiplier, adaptive flag, failure cause and client version. Values are validated and clamped server-side.
+
+- **Model:** binary classification of mission completion from **pre-run features only** (progression, mission tier/timed flag, objective and character one-hots, rolling aggregates of that player's earlier runs). `RandomForest`/`LogisticRegression`/`GradientBoosting` are compared with 5-fold CV; the best by CV F1 is evaluated on a held-out 20% split (accuracy, precision, recall, F1, ROC AUC, confusion matrix, feature importance) and serialized with Joblib.
+- **Adaptive difficulty:** predicted success probability maps to `easy < 0.42`, `standard 0.42–0.72`, `hard ≥ 0.72`, applied as a bounded multiplier (`0.88 / 1.0 / 1.08`) to each level's own guard-vision scale **before** the run. It is advisory and never changes combat decisions mid-run. The menu shows an adaptive chip that labels synthetic vs real-data models.
+- **Data Lab:** an in-game dashboard with mission KPIs, activity trends, per-mission performance, applied vs recommended difficulty, survival buckets, ability usage, KMeans player segments, retention (only with enough history), the model card (metrics/confusion matrix/CV/importance) and a data-quality panel. Every section renders an explicit empty state when the database lacks the required rows; nothing is fabricated.
+- **Synthetic vs real:** the committed artifact is trained on code-generated demo data (`dataset_origin = synthetic_generated`, `dataset_is_synthetic = true`, badge in UI). Training on real stored runs requires a minimum row count and writes a separate artifact; it is never silently substituted.
+
+Commands:
+
+```bash
+cd backend
+.venv\Scripts\python.exe ml/train_model.py --rows 1600 --seed 42   # synthetic demo artifact
+.venv\Scripts\python.exe ml/train_model.py --from-db --min-rows 200  # real stored runs only
+```
 
 ---
 
@@ -256,12 +280,13 @@ SQLite schema is **additive**: `init_db()` creates `hunter_profiles`, `hunter_le
 | Layer | Technology |
 | --- | --- |
 | Frontend | Vanilla ES modules, Vite `^8.4.2`, Three.js `^0.187.0` (no UI framework) |
-| Styling | Hand-written responsive CSS (`frontend/src/style.css`) |
+| Styling | Hand-written responsive CSS (`frontend/src/style.css`, charts as inline SVG/CSS) |
 | Backend | Python, FastAPI `0.168.0`, Uvicorn `0.56.0`, SQLite (stdlib `sqlite3`) |
-| Frontend tests | Node.js built-in test runner (`node --test`), Node v24.22.1 |
-| Backend tests | Python `unittest` (real Uvicorn server on a free port + temporary SQLite DB) |
+| AI/ML + data science | Scikit-learn `1.6.1`, pandas `3.1.2`, NumPy `2.2.6`, Joblib `1.6.0` |
+| Frontend tests | Node.js built-in test runner (`node --test`), Node v24.21.0 |
+| Backend tests | Python `unittest` via `pytest` (real Uvicorn server on a free port + temporary SQLite DB) |
 
-**Dependencies:** frontend runtime dependency is `three` (dev: `vite`); backend requires only `fastapi` and `uvicorn[standard]`. No ML/analytics library is imported by the active backend. No external services, paid APIs or API keys are used (₹0 / free-only).
+**Dependencies:** frontend runtime dependency is `three` (dev: `vite`); the backend uses FastAPI/Uvicorn plus the scientific stack above for training, inference and analytics. No external services, paid APIs, hosted model providers or API keys are used (₹0 / free-only). Training runs offline and is reproducible from a fixed seed.
 
 ---
 
@@ -274,28 +299,45 @@ SuperheroArena/                      # internal folder name kept for compatibili
 ├─ docs/
 │  ├─ screenshots-crime-city/        # current Crime City QA screenshots (PNG)
 │  ├─ screenshots-vice/              # earlier visual-overhaul QA screenshots
-│  └─ screenshots/                   # earlier Shadow Hunter QA screenshots
+│  ├─ screenshots/                   # earlier Shadow Hunter QA screenshots
+│  ├─ RESUME_AI_ML.md                # AI/ML resume description
+│  └─ RESUME_DATA_SCIENCE.md         # data science resume description
+├─ AI_ML_DOCUMENTATION.md            # model, features, training, inference, integration
+├─ DATA_SCIENCE_DOCUMENTATION.md     # telemetry, cleaning, analytics, segmentation
+├─ MODEL_CARD.md                     # intended use, data, metrics, limits, ethics
+├─ DATA_DICTIONARY.md                # every stored field, type, source, meaning
+├─ ARCHITECTURE.md                   # system/data-flow and persistence design
 ├─ tools/
 │  └─ make_brand_icons.py            # regenerates PWA icons in frontend/public
 ├─ backend/
-│  ├─ requirements.txt               # fastapi, uvicorn[standard]
+│  ├─ requirements.txt               # fastapi, uvicorn, numpy, pandas, scikit-learn, joblib
 │  ├─ data/                          # arena.db (SQLite; additive at runtime)
 │  ├─ tests/
-│  │  ├─ test_backend.py             # 14 active integration tests (temp DB, real server)
-│  │  └─ test_act4.py                # retired ML/analytics suite placeholder (1 test)
+│  │  ├─ test_backend.py             # 29 active integration tests (temp DB, real server)
+│  │  └─ test_act4.py                # retired placeholder (1 test)
 │  ├─ app/
-│  │  ├─ main.py                     # FastAPI app + hunter endpoints (GAME_NAME = Crime City: Vice Streets)
-│  │  ├─ db.py                       # additive schema + profile/run logic (MAX_LEVEL = 100)
-│  │  ├─ analytics.py, rooms.py      # LEGACY, inert, not imported by main.py
-│  │  └─ ml/                         # LEGACY ML modules, inert, not imported
-│  └─ ml/                            # LEGACY model artifacts/scripts, inert
+│  │  ├─ main.py                     # FastAPI app: profiles, runs, analytics, ML endpoints
+│  │  ├─ db.py                       # additive schema + telemetry/profile/analytics queries
+│  │  ├─ analytics.py                # real-data pandas analytics, cleaning, CSV export
+│  │  ├─ rooms.py                    # legacy room helpers (unused)
+│  │  └─ ml/
+│  │     ├─ features.py              # shared pre-run feature schema + bands
+│  │     ├─ dataset.py               # synthetic demo generator + real-run dataset builder
+│  │     ├─ trainer.py               # model comparison, CV, evaluation, serialization
+│  │     ├─ inference.py             # cached model load, prediction, fallback, model info
+│  │     └─ segmentation.py          # KMeans over real aggregates
+│  └─ ml/
+│     ├─ train_model.py              # reproducible training CLI (synthetic or --from-db)
+│     ├─ generate_data.py            # regenerate the labelled synthetic CSV
+│     └─ artifacts/                  # joblib model + metadata + metrics + training CSV
 └─ frontend/
    ├─ index.html                     # title "Crime City: Vice Streets", favicon/manifest links
    ├─ vite.config.js, package.json
    ├─ public/                        # icon-1024/512/192.png, apple-touch-icon.png,
    │                                 # favicon.ico / favicon.svg / favicon-32/48.png, manifest.webmanifest
    ├─ tests/
-   │  └─ game-logic.test.mjs         # 13 Node tests
+   │  ├─ game-logic.test.mjs         # 19 gameplay/level/pathfinding tests
+   │  └─ analytics.test.mjs          # 14 analytics/Data Lab/adaptive tests
    └─ src/
       ├─ main.js                     # bootstraps Game on #app ([CrimeCity] console prefix)
       ├─ config.js                   # characters, 7 guard classes, rewards, themes, settings, keys
@@ -314,14 +356,16 @@ SuperheroArena/                      # internal folder name kept for compatibili
       ├─ Effects.js                  # particles, rings, slashes, shake
       ├─ Audio.js                    # WebAudio synthesized music + SFX
       ├─ Input.js                    # keyboard/mouse + touch stick/buttons + driving pedals
-      ├─ Persistence.js              # backend API client + localStorage fallback
+      ├─ Persistence.js              # backend API client (runs, adaptive, analytics) + local fallback
+      ├─ analytics.js                # pure formatting/trend/adaptive helpers (unit-tested)
+      ├─ DataLab.js                  # Data Lab + adaptive-chip HTML builders (unit-tested)
       ├─ UI.js                       # menu, HUD, minimap + legend, tutorial card, roster, settings, overlays
-      ├─ Game.js                     # game loop, camera, tutorial, guide/beacons, prompts, scoring, debug hooks
-      ├─ style.css                   # light/dark tokens + responsive styling
-      └─ core/, ui/, net/            # LEGACY SuperheroArena modules, inert, not imported
+      ├─ Game.js                     # game loop, camera, tutorial, guide/beacons, prompts, scoring, telemetry
+      ├─ style.css                   # light/dark tokens + responsive styling + Data Lab
+      └─ core/, ui/, net/            # legacy SuperheroArena modules, not imported or bundled
 ```
 
-> Legacy folders (`frontend/src/core|ui|net`, `backend/app/analytics.py`, `backend/app/rooms.py`, `backend/app/ml/`, `backend/ml/`, `backend/tests/test_act4.py`) are kept on disk untouched and are not bundled or imported by the active game.
+> Legacy leftovers (`frontend/src/core|ui|net`, `backend/app/rooms.py`, `backend/tests/test_act4.py`) are kept on disk but are not imported by the active game. The previously dormant `backend/app/analytics.py` and `backend/app/ml/` now power the live analytics/ML endpoints.
 
 ### Brand icon files
 
@@ -365,11 +409,20 @@ The game still works offline against `localStorage` if the backend is not runnin
 
 ```bash
 cd frontend
-npm test            # node --test tests/*.test.mjs   → 13 tests
+npm test            # node --test tests/*.test.mjs   → 33 tests
 npm run build       # Vite production build → frontend/dist
 
 cd ../backend
-.venv\Scripts\python.exe -m unittest discover -s tests   # 15 tests (temp DB, real server)
+.venv\Scripts\python.exe -m pytest -q               # 29 integration tests (temp DB, real server)
+```
+
+Model workflow (reproducible, offline):
+
+```bash
+cd backend
+.venv\Scripts\python.exe ml/train_model.py --rows 1600 --seed 42
+# optional: register the freshly trained artifact in the local SQLite registry
+.venv\Scripts\python.exe ml/train_model.py --rows 1600 --seed 42 --register
 ```
 
 ---
@@ -378,9 +431,10 @@ cd ../backend
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Frontend unit/logic tests | `cd frontend && node --test tests/*.test.mjs` | **13 passed, 0 failed** — config sanity; 100-contract / 10-district catalog; all 100 generated maps valid; reachability + spawn-safety; A*; collision; LOS; angle helpers; sequential unlocks through 100; lazy cache determinism. |
-| Production build | `cd frontend && npm run build` | **Success** (`dist/assets/index-*.js` ≈ 912 kB, gzip ≈ 244 kB). Only advisory: JS chunk > 500 kB (Three.js). |
-| Backend tests | `cd backend && .venv\Scripts\python.exe -m unittest discover -s tests` | **Ran 15 tests — OK** (14 active integration tests against a real Uvicorn app + temp SQLite DB, plus 1 retired ML-suite placeholder). Service name asserts `Crime City: Vice Streets`. |
+| Frontend unit/logic tests | `cd frontend && npm test` | **33 passed, 0 failed** — gameplay/level/pathfinding suite (19) plus analytics/Data Lab/adaptive helpers (14: formatting, trend geometry, band mapping, bounded vision multiplier, markup escaping, empty states, synthetic-model labelling). |
+| Production build | `cd frontend && npm run build` | **Success** (`dist/assets/index-*.js` ≈ 938 kB, gzip ≈ 252 kB; CSS ≈ 64 kB). Only advisory: JS chunk > 500 kB (Three.js). `VITE_API_BASE_URL` is baked into the bundle. |
+| Backend tests | `cd backend && .venv\Scripts\python.exe -m pytest -q` | **29 passed, 0 failed** — profiles/unlocks/settings/legacy-table preservation/CORS plus telemetry persistence & clamping, adaptive recommendation in the run response, ML model metadata, prediction clamping, prediction logging, model registry, analytics empty states, populated analytics, segmentation guards, retention thresholds, pseudonymised CSV export and tutorial exclusion. |
+| Model training (synthetic demo) | `cd backend && .venv\Scripts\python.exe ml/train_model.py --rows 1600 --seed 42` | **Reproducible artifact** — selected `random_forest`; held-out test accuracy **0.6594**, precision **0.5766**, recall **0.5079**, F1 **0.5401**, ROC AUC **0.7107**. CV means: LR `.6984/.5779/.7577`, RF `.6945/.6161/.7471`, GB `.7047/.5878/.7334` (accuracy/F1/AUC). Metrics describe synthetic demonstration data only. |
 
 ### 15.1 Live browser QA (headless Chrome + CDP, real WebGL via SwiftShader)
 
@@ -397,10 +451,74 @@ Screenshots in [`docs/screenshots-crime-city/`](docs/screenshots-crime-city). Co
 
 ---
 
-## 16. Known limitations
+## 16. Production deployment
 
-- **No AI/ML or Data Science features by requirement** for this phase. Legacy ML/analytics files exist on disk but are inert; the profile/run API is structured so future analytics can sit alongside it without touching gameplay code.
-- **Legacy files remain on disk** (see §13) — not bundled, not imported; deleting them is optional cleanup left to you.
+| Piece | URL |
+| --- | --- |
+| Frontend (Cloudflare Pages) | https://crimecityvisestreets.pages.dev |
+| Backend (Render) | https://crime-city-vice-backend.onrender.com |
+| API docs | https://crime-city-vice-backend.onrender.com/docs |
+
+### Redeploying this update (required for the live site to show AI/ML)
+
+The committed code is complete, but the public URLs still serve the previous bundle/API until both halves are redeployed:
+
+1. **Backend (Render):** push/merge the changes, then trigger a redeploy. `backend/requirements.txt` now lists `numpy`, `pandas`, `scikit-learn` and `joblib`, so Render must rebuild the environment (it reinstalls on deploy). Confirm after deploy: `GET /api/health` returns `"version": "1.1.0"` with `recorded_runs` and `ml_model_loaded: true`, and `GET /api/ml/model` returns `"available": true`.
+2. **Frontend (Cloudflare Pages):** trigger a new build of the `frontend` root (`npm run build`). The new bundle includes the Data Lab screen, adaptive chip and telemetry. Hard-refresh the site to drop the cached old bundle.
+3. **Verify in the browser:** main menu shows the adaptive chip; the Data Lab opens and renders empty states on a fresh database; completing one mission stores a run and the next menu recommendation updates; no console errors.
+4. **Model artifact:** `backend/ml/artifacts/mission_success_model.joblib` (+ `model_metadata.json`, `evaluation_metrics.json`, `training_data.csv`) must be part of the deployed backend tree. It is loaded read-only; no training happens on the server.
+
+### Frontend configuration
+
+The backend origin is a **build-time Vite variable** — public, never a secret:
+
+```ini
+# frontend/.env.production (committed; safe because it is a public URL)
+VITE_API_BASE_URL=https://crime-city-vice-backend.onrender.com
+```
+
+- `frontend/src/config.js` exports `API_BASE` from `VITE_API_BASE_URL` and `WS_URL` derived from the same host (`https://` → `wss://`, path `/ws`).
+- `Persistence.js` (all profile/run API calls) uses `API_BASE`; no runtime host/port guessing.
+- Without an env value, development falls back to `http://<current-host>:8000` (loopback and private LAN only). A public-host build with no env value sends same-origin requests and degrades to the offline local save instead of inventing a backend.
+- Cloudflare Pages build settings: root `frontend`, command `npm run build`, output `dist`. Either keep the committed `.env.production` or set `VITE_API_BASE_URL` in *Settings → Environment variables*. **Env values are baked in at build time, so re-deploy after changing them.**
+
+### Backend configuration
+
+- Start command (Render): `uvicorn app.main:app --host 0.0.0.0 --port $PORT` with root directory `backend/`.
+- CORS is an explicit allowlist in `backend/app/main.py`: `https://crimecityvisestreets.pages.dev`, the local dev ports (`5173`, `4173`, `8000` on `localhost`/`127.0.0.1`) plus a regex for loopback and private LAN origins. Add extra origins with `CORS_ALLOW_ORIGINS=https://a.example,https://b.example` (comma-separated; defaults are preserved). `allow_credentials=False` because the game uses no cookies or auth headers.
+- No secrets or credentials are required by the deployed backend.
+
+### SQLite persistence on Render Free — limitation
+
+- On startup `db.init_db()` creates `server_events`, `hunter_profiles`, `hunter_levels`, `hunter_runs`, `ml_predictions` and `ml_models` with `CREATE TABLE IF NOT EXISTS`, and adds missing telemetry columns with `ALTER TABLE` (existing data preserved). The database file is `backend/data/arena.db` unless `SHADOW_HUNTER_DB` points somewhere else.
+- Render **Free** web services have an **ephemeral filesystem**. Every deploy, manual restart, or spin-down → spin-up starts a fresh container, so the SQLite file is recreated **empty**. There is no horizontal sharing and no backup on the free plan.
+- Practical effect: cloud profiles, coins, unlocks, run history **and Data Lab analytics** reset on each deploy/restart. The browser still keeps the `localStorage` mirror; the next successful load keeps the higher coin/gem counts from local vs server, but server-side level completion and run history can be behind the browser. Nothing is migrated or deleted implicitly by the app.
+- The **model artifact is not stored in SQLite**; it ships in the repo at `backend/ml/artifacts/` and is loaded read-only at runtime, so inference and the model card keep working after a Render restart even if the registry table is empty.
+- Durable options (choose one, outside this code change):
+  1. **Paid persistent disk** mounted at e.g. `/var/data` with `SHADOW_HUNTER_DB=/var/data/arena.db`. A disk path inside the repo or container root does **not** persist.
+  2. **Managed Postgres** (requires a small db-layer port; the schema and queries are isolated in `backend/app/db.py`).
+- Backups / exports:
+  - Browser-friendly: `GET /api/analytics/export.csv` returns a pseudonymised CSV of stored runs (safe to share, player keys hashed).
+  - SQLite snapshot (PowerShell, app stopped or DB copied with `.backup` to avoid a torn file):
+    ```powershell
+    cd backend
+    .venv\Scripts\python.exe -c "import sqlite3; src=sqlite3.connect('data/arena.db'); dst=sqlite3.connect('data/arena-backup.db'); src.backup(dst); dst.close(); src.close()"
+    ```
+  - Restore by stopping the backend, replacing `arena.db` with the backup, and restarting. `init_db()` re-applies only missing columns/tables, so restores of older backups remain valid.
+- Retraining on real data: once a durable database holds enough runs (`--min-rows`, default 200), run `ml/train_model.py --from-db --register` **inside the environment that owns that database** and redeploy the resulting artifacts. It is never run automatically at request time.
+
+### WebSocket / multiplayer status
+
+`frontend/src/net/Network.js` already points at `WS_URL` (`wss://crime-city-vice-backend.onrender.com/ws`) and guards against a missing URL, but the deployed backend exposes **no WebSocket route** (`/ws` answers HTTP 403) and the active game never opens a socket. `src/core/`, `src/ui/` and `src/net/` remain legacy, unreferenced modules (the production bundle confirms this). Multiplayer/rooms are therefore **not** part of this deployment. Analytics and ML **are** deployed, but over ordinary REST endpoints (`/api/analytics/*`, `/api/ml/*`) — they do not depend on WebSockets.
+
+---
+
+## 17. Known limitations
+
+- **Committed model metrics are synthetic.** The shipped artifact is trained on a clearly labelled code-generated demonstration dataset; its 0.66 test accuracy describes that dataset, **not** real players. Real-data training and player segmentation only produce output once enough genuine runs exist, and the UI states this.
+- **Adaptive difficulty is advisory and deliberately small** (±12% / +8% guard vision, bounded, applied before a run only when the recommendation matches the selected mission). It is not reinforcement learning and does not alter combat AI mid-run.
+- **Analytics need stored history.** Retention requires ≥2 players across ≥2 UTC days; segmentation requires ≥2 distinct player profiles; most Data Lab sections show explicit empty states otherwise. On Render Free the database is ephemeral, so analytics reset on restart (see §16).
+- **Legacy files remain on disk** (`frontend/src/core|ui|net`, `backend/app/rooms.py`, `backend/tests/test_act4.py`) — not bundled or imported; optional cleanup.
 - **Auth:** player keys are local profile identifiers, not authentication.
 - **Audio:** browsers block Web Audio until the first user gesture; all audio is synthesized.
 - **Bundle size advisory:** the Three.js bundle exceeds Vite's 500 kB chunk warning; no code splitting applied.
@@ -409,8 +527,8 @@ Screenshots in [`docs/screenshots-crime-city/`](docs/screenshots-crime-city). Co
 
 ---
 
-## 17. Originality & asset credits
+## 18. Originality & asset credits
 
 - Game name, logo, UI copy, operative and guard designs, level layouts, decorations, icons, PWA icons and sounds are original to this project (procedural Three.js geometry, CSS, generated icon art and Web Audio synthesis).
 - No copyrighted characters, maps, art, audio or other third-party game assets are included.
-- Only open-source dependencies: Three.js (MIT) and Vite (MIT) on the frontend; FastAPI and Uvicorn on the backend.
+- Only open-source dependencies: Three.js (MIT) and Vite (MIT) on the frontend; FastAPI, Uvicorn, Scikit-learn (BSD-3), pandas (BSD-3), NumPy (BSD-3) and Joblib (BSD-3) on the backend.

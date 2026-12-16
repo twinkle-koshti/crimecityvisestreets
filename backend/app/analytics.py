@@ -1,574 +1,522 @@
-"""Data-science analytics over real stored gameplay records.
+"""Data-science analytics over the REAL gameplay rows stored in SQLite.
 
-Every number is computed from SQLite rows via pandas. When a field is missing
-(older rows before stats_version=1, or an empty database) the result is None
-and the coverage note explains why - no values are invented.
+Every number here is computed from ``hunter_runs``. When the database is empty
+(or a telemetry field predates the current schema) the result reports an empty
+state / ``None`` instead of inventing values. No synthetic rows are mixed in.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
-import math
+from datetime import datetime, timedelta, timezone
 
-import matplotlib
+import pandas as pd
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
+from . import db
+from .ml.segmentation import segment_players
 
-from . import db  # noqa: E402
-
-CSV_COLUMNS = [
-    "id",
-    "player_key",
-    "player_name",
-    "mode",
-    "kills",
-    "deaths",
-    "damage_taken",
-    "damage_dealt",
-    "accuracy",
-    "duration_s",
-    "difficulty",
-    "player_level",
-    "level",
-    "missions_total",
-    "missions_completed",
+NUMERIC_COLUMNS = [
+    "time_s",
+    "survival_s",
+    "takedowns",
+    "alerts",
+    "guard_encounters",
+    "takedown_attempts",
+    "takedown_hits",
     "ability_uses",
-    "score",
-    "won",
-    "stats_version",
-    "created_at",
+    "damage_taken",
+    "deaths",
+    "difficulty_multiplier",
+    "coins_collected",
+    "gems_collected",
 ]
 
-CHART_NAMES = [
-    "difficulty_distribution",
-    "kill_death_by_mode",
-    "mission_completion",
-    "survival_duration",
-    "ability_usage",
-    "player_performance",
+SURVIVAL_BUCKETS = [
+    (0, 15, "0-15s"),
+    (15, 30, "15-30s"),
+    (30, 60, "30-60s"),
+    (60, 120, "1-2m"),
+    (120, 300, "2-5m"),
+    (300, None, "5m+"),
 ]
 
-_BG = "#0d1424"
-_PANEL = "#121b30"
-_TEXT = "#d7e6ff"
-_MUTED = "#7f93b3"
-_CYAN = "#45e0ff"
-_ORANGE = "#ff8a3d"
-_PURPLE = "#b06bff"
-_GRID = "#243250"
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
-def _num(value):
+def _load_frame() -> tuple[pd.DataFrame, dict]:
+    """Load, validate and lightly clean real runs. Returns (frame, quality)."""
+    all_runs = db.all_runs(include_tutorial=True)
+    quality = {
+        "total_rows": len(all_runs),
+        "tutorial_rows_excluded": 0,
+        "invalid_rows_excluded": 0,
+        "rows_without_telemetry": 0,
+        "duplicate_rows": 0,
+        "cleaning_rules": [
+            "Tutorial runs are excluded from analytics.",
+            "Rows with out-of-range level ids, negative durations or non-binary completion are excluded.",
+            "Rows created before telemetry existed keep zero defaults and are counted as 'without telemetry'.",
+            "Completion rate = completed / all valid non-tutorial runs.",
+        ],
+    }
+    if not all_runs:
+        quality["valid_rows"] = 0
+        return pd.DataFrame(), quality
+
+    frame = pd.DataFrame(all_runs)
+    quality["duplicate_rows"] = int(frame.duplicated(subset=["id"]).sum())
+    frame = frame.drop_duplicates(subset=["id"])
+
+    tutorial = frame["is_tutorial"].fillna(0).astype(int) == 1 if "is_tutorial" in frame else pd.Series(False, index=frame.index)
+    quality["tutorial_rows_excluded"] = int(tutorial.sum())
+    frame = frame[~tutorial]
+
+    for column in NUMERIC_COLUMNS:
+        if column not in frame.columns:
+            frame[column] = 0.0
+        frame[column] = pd.to_numeric(frame[column], errors="coerce").fillna(0.0)
+    for column, default in (
+        ("applied_difficulty", "standard"),
+        ("character_id", "kestrel"),
+        ("failure_cause", ""),
+        ("objective_type", ""),
+    ):
+        if column not in frame.columns:
+            frame[column] = default
+        frame[column] = frame[column].fillna(default)
+    frame["level_id"] = pd.to_numeric(frame.get("level_id"), errors="coerce")
+    frame["completed"] = pd.to_numeric(frame.get("completed"), errors="coerce").fillna(0).astype(int)
+
+    before = len(frame)
+    valid = (
+        frame["level_id"].between(1, db.MAX_LEVEL)
+        & frame["completed"].isin([0, 1])
+        & (frame["time_s"] >= 0)
+        & (frame["time_s"] <= 3600)
+    )
+    frame = frame[valid].copy()
+    quality["invalid_rows_excluded"] = int(before - len(frame))
+
+    telemetry = (
+        (frame["takedown_attempts"] > 0)
+        | (frame["ability_uses"] > 0)
+        | (frame["guard_encounters"] > 0)
+        | (frame["survival_s"] > 0)
+    )
+    quality["rows_without_telemetry"] = int((~telemetry).sum())
+    if not frame.empty:
+        frame["level_id"] = frame["level_id"].astype(int)
+        frame["created_at_dt"] = pd.to_datetime(frame["created_at"], errors="coerce", utc=True)
+    quality["valid_rows"] = int(len(frame))
+    return frame, quality
+
+
+def _rate(part: int, whole: int):
+    return round(part / whole, 4) if whole else None
+
+
+def _safe_round(value, digits: int = 2):
     if value is None:
         return None
     try:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    if not math.isfinite(number):
+    if number != number:
         return None
-    return number
+    return round(number, digits)
 
 
-def _round(value, digits: int = 4):
-    number = _num(value)
-    return None if number is None else round(number, digits)
+def empty_state(reason: str = "No gameplay runs have been recorded yet.") -> dict:
+    return {"available": False, "reason": reason, "generated_at": _now_iso()}
 
 
-def _load_frames():
-    runs = db.get_difficulty_stats()
-    matches = db.get_matches()
-    runs_df = pd.DataFrame(runs)
-    matches_df = pd.DataFrame(matches)
-    return runs_df, matches_df
+def summary() -> dict:
+    frame, quality = _load_frame()
+    if frame.empty:
+        result = empty_state()
+        result["data_quality"] = quality
+        return result
+
+    total = len(frame)
+    completions = int(frame["completed"].sum())
+    failures = total - completions
+    players = int(frame["player_key"].nunique())
+    timed = frame[frame["time_s"] > 0]
+    completed_runs = frame[frame["completed"] == 1]
+    attempts = int(frame["takedown_attempts"].sum())
+    hits = int(frame["takedown_hits"].sum())
+    total_minutes = float(timed["time_s"].sum()) / 60.0
+
+    return {
+        "available": True,
+        "generated_at": _now_iso(),
+        "totals": {
+            "players": players,
+            "runs": total,
+            "missions_attempted": int(frame["level_id"].nunique()),
+            "completions": completions,
+            "failures": failures,
+            "takedowns": int(frame["takedowns"].sum()),
+            "ability_uses": int(frame["ability_uses"].sum()),
+        },
+        "kpis": {
+            "completion_rate": _rate(completions, total),
+            "failure_rate": _rate(failures, total),
+            "avg_survival_s": _safe_round(timed["survival_s"].mean()) if not timed.empty else None,
+            "median_survival_s": _safe_round(timed["survival_s"].median()) if not timed.empty else None,
+            "avg_completion_time_s": _safe_round(completed_runs["time_s"].mean())
+            if not completed_runs.empty
+            else None,
+            "avg_alerts_per_run": _safe_round(frame["alerts"].mean()),
+            "avg_ability_uses_per_run": _safe_round(frame["ability_uses"].mean()),
+            "avg_ability_uses_per_minute": _safe_round(frame["ability_uses"].sum() / total_minutes, 3)
+            if total_minutes
+            else None,
+            "takedown_accuracy": _rate(hits, attempts),
+            "avg_guard_encounters": _safe_round(frame["guard_encounters"].mean()),
+            "avg_damage_taken": _safe_round(frame["damage_taken"].mean()),
+            "players_with_completion": int(completed_runs["player_key"].nunique()),
+        },
+        "data_quality": quality,
+    }
 
 
-def _prepare_runs(runs_df: pd.DataFrame) -> pd.DataFrame:
-    if runs_df.empty:
-        return runs_df
-    df = runs_df.copy()
-    for col in (
-        "kills",
-        "deaths",
-        "damage_taken",
-        "damage_dealt",
-        "accuracy",
-        "duration_s",
-        "difficulty",
-        "player_level",
-        "level",
-        "missions_total",
-        "missions_completed",
-        "ability_uses",
-        "score",
-        "stats_version",
-    ):
-        if col not in df.columns:
-            df[col] = np.nan
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-    if "won" not in df.columns:
-        df["won"] = np.nan
-    df["won"] = pd.to_numeric(df["won"], errors="coerce")
-    df["mode"] = df["mode"].fillna("unknown").astype(str)
-    df["player_name"] = df["player_name"].fillna(df.get("player_key", "unknown")).astype(str)
-    df["survival_est_s"] = df["duration_s"] / (df["deaths"].fillna(0) + 1.0)
-    return df
+def missions(limit: int = 100) -> dict:
+    frame, quality = _load_frame()
+    if frame.empty:
+        result = empty_state()
+        result["missions"] = []
+        result["data_quality"] = quality
+        return result
 
-
-def build_summary() -> dict:
-    runs_raw, matches_raw = _load_frames()
-    runs = _prepare_runs(runs_raw)
-    has_runs = not runs.empty
-    has_matches = not matches_raw.empty
-
-    total_runs = int(len(runs))
-    legacy_rows = int((runs["stats_version"].fillna(0) == 0).sum()) if has_runs else 0
-    enriched = runs[runs["stats_version"].fillna(0) >= 1].copy() if has_runs else runs
-    enriched_rows = int(len(enriched))
-
-    if has_runs:
-        total_kills = int(runs["kills"].fillna(0).sum())
-        total_deaths = int(runs["deaths"].fillna(0).sum())
-        avg_kills = _round(runs["kills"].mean())
-        avg_deaths = _round(runs["deaths"].mean())
-        avg_accuracy = _round(runs["accuracy"].mean())
-        avg_survival = _round(runs["survival_est_s"].mean())
-        avg_duration = _round(runs["duration_s"].mean())
-        avg_damage_taken = _round(runs["damage_taken"].mean())
-        avg_damage_dealt = _round(runs["damage_dealt"].mean())
-        avg_difficulty = _round(runs["difficulty"].mean())
-        kd_ratio = _round(total_kills / total_deaths, 2) if total_deaths > 0 else None
-        unique_players = int(runs["player_key"].nunique())
-        overall_win_rate = _round((runs["won"] == 1).mean()) if runs["won"].notna().any() else None
-        mode_counts = {str(k): int(v) for k, v in runs["mode"].value_counts().items()}
-        difficulty_distribution = [
-            {"bucket": "easy (<0.95)", "count": int((runs["difficulty"] < 0.95).sum())},
-            {
-                "bucket": "standard (0.95-1.08)",
-                "count": int(((runs["difficulty"] >= 0.95) & (runs["difficulty"] < 1.08)).sum()),
-            },
-            {"bucket": "hard (>=1.08)", "count": int((runs["difficulty"] >= 1.08).sum())},
+    rows = []
+    for level_id, group in frame.groupby("level_id"):
+        attempts = len(group)
+        completions = int(group["completed"].sum())
+        failures = attempts - completions
+        takedown_attempts = int(group["takedown_attempts"].sum())
+        takedown_hits = int(group["takedown_hits"].sum())
+        completed_group = group[group["completed"] == 1]
+        causes = group[(group["completed"] == 0) & (group["failure_cause"] != "")][
+            "failure_cause"
         ]
-        modes = []
-        for mode, group in runs.groupby("mode"):
-            modes.append(
-                {
-                    "mode": str(mode),
-                    "runs": int(len(group)),
-                    "total_kills": int(group["kills"].fillna(0).sum()),
-                    "total_deaths": int(group["deaths"].fillna(0).sum()),
-                    "avg_kills": _round(group["kills"].mean()),
-                    "avg_deaths": _round(group["deaths"].mean()),
-                    "avg_duration_s": _round(group["duration_s"].mean()),
-                }
-            )
-        modes.sort(key=lambda m: m["runs"], reverse=True)
-    else:
-        total_kills = 0
-        total_deaths = 0
-        avg_kills = avg_deaths = avg_accuracy = avg_survival = avg_duration = None
-        avg_damage_taken = avg_damage_dealt = avg_difficulty = None
-        kd_ratio = None
-        unique_players = 0
-        overall_win_rate = None
-        mode_counts = {}
-        difficulty_distribution = []
-        modes = []
-
-    # Mission completion (only enriched rows record missions_total/missions_completed).
-    if enriched_rows > 0:
-        enriched_has_missions = enriched[enriched["missions_total"].fillna(0) > 0]
-        if not enriched_has_missions.empty:
-            m_total = int(enriched_has_missions["missions_total"].fillna(0).sum())
-            m_done = int(enriched_has_missions["missions_completed"].fillna(0).sum())
-            mission_completion_rate = _round(m_done / m_total) if m_total > 0 else None
-            mission_rows = int(len(enriched_has_missions))
-        else:
-            mission_completion_rate = None
-            mission_rows = 0
-        enriched_known = enriched[enriched["won"].notna()]
-        known_rows = int(len(enriched_known))
-        if known_rows > 0:
-            wins = int((enriched_known["won"] == 1).sum())
-            failures = int((enriched_known["won"] == 0).sum())
-            win_rate = _round(wins / known_rows)
-            level_failure_rate = _round(failures / known_rows)
-        else:
-            win_rate = None
-            level_failure_rate = None
-        ability_rows = int(len(enriched))
-        avg_ability_uses = _round(enriched["ability_uses"].mean())
-        total_minutes = float(enriched["duration_s"].fillna(0).sum()) / 60.0
-        ability_per_min = (
-            _round(float(enriched["ability_uses"].fillna(0).sum()) / total_minutes)
-            if total_minutes > 0
-            else None
+        rows.append(
+            {
+                "level_id": int(level_id),
+                "attempts": attempts,
+                "completions": completions,
+                "failures": failures,
+                "completion_rate": _rate(completions, attempts),
+                "avg_time_s": _safe_round(group["time_s"].mean()),
+                "best_time_s": _safe_round(completed_group["time_s"].min())
+                if not completed_group.empty
+                else None,
+                "avg_alerts": _safe_round(group["alerts"].mean()),
+                "avg_survival_s": _safe_round(group["survival_s"].mean()),
+                "avg_ability_uses": _safe_round(group["ability_uses"].mean()),
+                "takedown_accuracy": _rate(takedown_hits, takedown_attempts),
+                "top_failure_cause": causes.mode().iloc[0] if not causes.empty else None,
+            }
         )
-        avg_run_score = _round(enriched["score"].mean())
-    else:
-        mission_completion_rate = None
-        mission_rows = 0
-        known_rows = 0
-        win_rate = None
-        level_failure_rate = None
-        ability_rows = 0
-        avg_ability_uses = None
-        ability_per_min = None
-        avg_run_score = None
+    rows.sort(key=lambda row: (-row["attempts"], row["level_id"]))
+    return {
+        "available": True,
+        "generated_at": _now_iso(),
+        "missions": rows[: max(1, min(100, int(limit)))],
+        "data_quality": quality,
+    }
 
-    # Level failure breakdown (story levels, only rows with known win state).
-    level_failures = []
-    if enriched_rows > 0:
-        story_known = enriched[(enriched["mode"] == "story") & enriched["won"].notna()]
-        for lvl, group in story_known.groupby("level"):
-            if pd.isna(lvl):
+
+def trends(days: int = 14) -> dict:
+    days = max(1, min(90, int(days)))
+    frame, _quality = _load_frame()
+    if frame.empty:
+        result = empty_state()
+        result["points"] = []
+        return result
+
+    dated = frame.dropna(subset=["created_at_dt"]).copy()
+    if dated.empty:
+        result = empty_state("Stored runs have no parseable timestamps.")
+        result["points"] = []
+        return result
+
+    dated["date"] = dated["created_at_dt"].dt.date
+    end = datetime.now(timezone.utc).date()
+    start = end - timedelta(days=days - 1)
+    window = dated[dated["date"] >= start]
+
+    points = []
+    for offset in range(days):
+        day = start + timedelta(days=offset)
+        group = window[window["date"] == day]
+        completions = int(group["completed"].sum())
+        failures = len(group) - completions
+        points.append(
+            {
+                "date": day.isoformat(),
+                "runs": len(group),
+                "completions": completions,
+                "failures": failures,
+                "players": int(group["player_key"].nunique()),
+                "completion_rate": _rate(completions, len(group)),
+            }
+        )
+
+    return {
+        "available": bool(window["date"].nunique() > 0),
+        "reason": None if window["date"].nunique() > 0 else f"No runs in the last {days} days.",
+        "generated_at": _now_iso(),
+        "days": days,
+        "window_runs": int(len(window)),
+        "first_activity": dated["date"].min().isoformat(),
+        "last_activity": dated["date"].max().isoformat(),
+        "points": points,
+    }
+
+
+def difficulty_distribution() -> dict:
+    frame, _quality = _load_frame()
+    predictions = pd.DataFrame(db.prediction_rows(limit=100000))
+    if frame.empty and predictions.empty:
+        result = empty_state()
+        result["applied"] = []
+        result["recommended"] = []
+        return result
+
+    applied = []
+    if not frame.empty:
+        for label in ("easy", "standard", "hard"):
+            group = frame[frame["applied_difficulty"] == label]
+            if group.empty:
                 continue
-            fails = int((group["won"] == 0).sum())
-            level_failures.append(
+            attempts = len(group)
+            completions = int(group["completed"].sum())
+            applied.append(
                 {
-                    "level": int(lvl),
-                    "runs": int(len(group)),
-                    "failures": fails,
-                    "failure_rate": _round(fails / len(group)),
+                    "difficulty": label,
+                    "runs": attempts,
+                    "completions": completions,
+                    "completion_rate": _rate(completions, attempts),
+                    "share": _rate(attempts, len(frame)),
                 }
             )
-        level_failures.sort(key=lambda item: item["level"])
 
-    # Score KPIs come from the matches table (stored for every finished run).
-    if has_matches:
-        scores = pd.to_numeric(matches_raw.get("score"), errors="coerce").dropna()
-        match_kills = pd.to_numeric(matches_raw.get("kills"), errors="coerce").dropna()
-        total_matches = int(len(matches_raw))
-        avg_score = _round(scores.mean()) if not scores.empty else None
-        max_score = int(scores.max()) if not scores.empty else None
-        avg_match_kills = _round(match_kills.mean()) if not match_kills.empty else None
-    else:
-        total_matches = 0
-        avg_score = max_score = avg_match_kills = None
-
-    top_players = []
-    if has_runs:
-        grouped = (
-            runs.groupby("player_name")
-            .agg(
-                runs=("id", "count"),
-                total_kills=("kills", "sum"),
-                total_deaths=("deaths", "sum"),
-                avg_kills=("kills", "mean"),
-                avg_deaths=("deaths", "mean"),
-                avg_accuracy=("accuracy", "mean"),
-                avg_survival_s=("survival_est_s", "mean"),
-            )
-            .sort_values("total_kills", ascending=False)
-            .head(8)
-        )
-        for name, row in grouped.iterrows():
-            top_players.append(
+    recommended = []
+    if not predictions.empty:
+        for label in ("easy", "standard", "hard"):
+            group = predictions[predictions["predicted_label"] == label]
+            if group.empty:
+                continue
+            recommended.append(
                 {
-                    "player_name": str(name),
-                    "runs": int(row["runs"]),
-                    "total_kills": int(row["total_kills"]),
-                    "total_deaths": int(row["total_deaths"]),
-                    "avg_kills": _round(row["avg_kills"]),
-                    "avg_deaths": _round(row["avg_deaths"]),
-                    "avg_accuracy": _round(row["avg_accuracy"]),
-                    "avg_survival_s": _round(row["avg_survival_s"]),
+                    "difficulty": label,
+                    "predictions": int(len(group)),
+                    "share": _rate(len(group), len(predictions)),
                 }
             )
 
     return {
-        "generated_at": pd.Timestamp.now(tz="UTC").isoformat(),
-        "data_source": {
-            "tables": ["difficulty_stats", "matches", "players"],
-            "database": "SQLite (backend/data/arena.db)",
-            "records_used": {
-                "difficulty_stats": total_runs,
-                "matches": total_matches,
-            },
-            "enriched_rows": enriched_rows,
-            "legacy_rows": legacy_rows,
-        },
-        "empty": total_runs == 0 and total_matches == 0,
-        "no_run_data": total_runs == 0,
-        "coverage_notes": [
-            "core metrics come from all difficulty_stats rows; legacy rows (stats_version=0) lack mission, score, win and ability fields.",
-            "mission_completion_rate, win_rate, level_failure_rate and ability usage only use enriched rows (stats_version>=1).",
-            "avg_score is computed from the matches table because every finished run stores a match record there.",
-            "kd_ratio is total kills / total deaths and is None when total deaths is 0.",
-        ],
-        "kpis": {
-            "total_runs": total_runs,
-            "unique_players": unique_players,
-            "total_matches": total_matches,
-            "total_kills": total_kills,
-            "total_deaths": total_deaths,
-            "kd_ratio": kd_ratio,
-            "avg_kills": avg_kills,
-            "avg_deaths": avg_deaths,
-            "avg_accuracy": avg_accuracy,
-            "avg_survival_s": avg_survival,
-            "avg_duration_s": avg_duration,
-            "avg_damage_taken": avg_damage_taken,
-            "avg_damage_dealt": avg_damage_dealt,
-            "avg_difficulty": avg_difficulty,
-            "avg_score": avg_score,
-            "max_score": max_score,
-            "avg_match_kills": avg_match_kills,
-            "mission_completion_rate": mission_completion_rate,
-            "win_rate": win_rate,
-            "overall_win_rate_all_runs": overall_win_rate,
-            "level_failure_rate": level_failure_rate,
-            "avg_ability_uses": avg_ability_uses,
-            "ability_usage_per_min": ability_per_min,
-            "avg_run_score": avg_run_score,
-        },
-        "coverage": {
-            "mission_rows": mission_rows,
-            "outcome_known_rows": known_rows,
-            "ability_rows": ability_rows,
-        },
-        "mode_counts": mode_counts,
-        "modes": modes,
-        "difficulty_distribution": difficulty_distribution,
-        "level_failures": level_failures,
-        "top_players": top_players,
-        "charts": [f"/api/analytics/chart/{name}.png" for name in CHART_NAMES],
+        "available": bool(applied or recommended),
+        "generated_at": _now_iso(),
+        "applied": applied,
+        "recommended": recommended,
+        "note": "Applied bands come from stored runs; recommended bands come from logged ML predictions.",
     }
+
+
+def survival_analysis() -> dict:
+    frame, _quality = _load_frame()
+    if frame.empty:
+        result = empty_state()
+        result["buckets"] = []
+        return result
+
+    valid = frame[frame["time_s"] > 0].copy()
+    if valid.empty:
+        result = empty_state("No runs have a positive survival duration yet.")
+        result["buckets"] = []
+        return result
+
+    buckets = []
+    for low, high, label in SURVIVAL_BUCKETS:
+        if high is None:
+            group = valid[valid["survival_s"] >= low]
+        else:
+            group = valid[(valid["survival_s"] >= low) & (valid["survival_s"] < high)]
+        completions = int(group["completed"].sum())
+        buckets.append(
+            {
+                "bucket": label,
+                "runs": int(len(group)),
+                "completions": completions,
+                "failures": int(len(group) - completions),
+            }
+        )
+
+    completed = valid[valid["completed"] == 1]["survival_s"]
+    failed = valid[valid["completed"] == 0]["survival_s"]
+    return {
+        "available": True,
+        "generated_at": _now_iso(),
+        "buckets": buckets,
+        "avg_completed_s": _safe_round(completed.mean()) if not completed.empty else None,
+        "avg_failed_s": _safe_round(failed.mean()) if not failed.empty else None,
+        "median_completed_s": _safe_round(completed.median()) if not completed.empty else None,
+        "median_failed_s": _safe_round(failed.median()) if not failed.empty else None,
+        "note": "Survival is the run duration up to completion, failure or extraction.",
+    }
+
+
+def ability_analysis() -> dict:
+    frame, _quality = _load_frame()
+    if frame.empty:
+        result = empty_state()
+        result["characters"] = []
+        return result
+
+    rows = []
+    for character_id, group in frame.groupby("character_id"):
+        minutes = float(group["time_s"].sum()) / 60.0
+        attempts = int(group["takedown_attempts"].sum())
+        hits = int(group["takedown_hits"].sum())
+        completions = int(group["completed"].sum())
+        rows.append(
+            {
+                "character_id": str(character_id),
+                "runs": int(len(group)),
+                "completions": completions,
+                "completion_rate": _rate(completions, len(group)),
+                "ability_uses": int(group["ability_uses"].sum()),
+                "avg_ability_uses": _safe_round(group["ability_uses"].mean()),
+                "ability_uses_per_minute": _safe_round(group["ability_uses"].sum() / minutes, 3)
+                if minutes
+                else None,
+                "avg_takedowns": _safe_round(group["takedowns"].mean()),
+                "takedown_accuracy": _rate(hits, attempts),
+                "avg_survival_s": _safe_round(group["survival_s"].mean()),
+            }
+        )
+    rows.sort(key=lambda row: -row["runs"])
+    return {
+        "available": True,
+        "generated_at": _now_iso(),
+        "characters": rows,
+        "note": "Ability usage is the number of successful signature-ability activations per run.",
+    }
+
+
+def retention_analysis() -> dict:
+    frame, _quality = _load_frame()
+    minimum_players = 2
+    minimum_span_days = 2
+    if frame.empty:
+        return empty_state("No runs have been recorded yet.")
+
+    dated = frame.dropna(subset=["created_at_dt"]).copy()
+    if dated.empty:
+        return empty_state("Stored runs have no parseable timestamps.")
+
+    dated["date"] = dated["created_at_dt"].dt.date
+    span_days = (dated["date"].max() - dated["date"].min()).days + 1
+    players = int(dated["player_key"].nunique())
+    if players < minimum_players or span_days < minimum_span_days:
+        result = empty_state(
+            "Insufficient timestamped history for retention analysis "
+            f"(need >= {minimum_players} players across >= {minimum_span_days} days; "
+            f"found {players} players across {span_days} day(s))."
+        )
+        result.update({"players": players, "span_days": span_days})
+        return result
+
+    per_player = dated.groupby("player_key")["date"].nunique()
+    returning = int((per_player > 1).sum())
+    active_days = per_player.values
+    return {
+        "available": True,
+        "generated_at": _now_iso(),
+        "players": players,
+        "span_days": span_days,
+        "returning_players": returning,
+        "returning_player_rate": _rate(returning, players),
+        "avg_active_days": _safe_round(float(active_days.mean())) if len(active_days) else None,
+        "note": "A returning player has recorded runs on more than one distinct UTC date.",
+    }
+
+
+def segments() -> dict:
+    runs = db.all_runs(include_tutorial=False)
+    result = segment_players(runs)
+    result["generated_at"] = _now_iso()
+    return result
+
+
+def _pseudonym(player_key: str) -> str:
+    digest = hashlib.sha256(f"crime-city-analytics::{player_key}".encode("utf-8")).hexdigest()
+    return f"player_{digest[:12]}"
 
 
 def export_csv() -> str:
-    runs_raw, _ = _load_frames()
-    if runs_raw.empty:
-        return ",".join(CSV_COLUMNS) + "\n"
-    df = runs_raw.copy()
-    for col in CSV_COLUMNS:
-        if col not in df.columns:
-            df[col] = np.nan
-    df = df[CSV_COLUMNS]
-    if "won" in df.columns:
-        df["won"] = df["won"].map(lambda v: "" if v is None or pd.isna(v) else int(v))
-    for col in ("accuracy", "duration_s", "difficulty", "damage_taken", "damage_dealt"):
-        df[col] = pd.to_numeric(df[col], errors="coerce").round(4)
-    return df.to_csv(index=False)
-
-
-def _new_figure():
-    fig, ax = plt.subplots(figsize=(6.4, 3.6), dpi=110)
-    fig.patch.set_facecolor(_BG)
-    ax.set_facecolor(_PANEL)
-    ax.tick_params(colors=_TEXT, labelsize=8)
-    for spine in ax.spines.values():
-        spine.set_color(_GRID)
-    ax.grid(True, axis="y", color=_GRID, linewidth=0.6, alpha=0.8)
-    ax.set_axisbelow(True)
-    return fig, ax
-
-
-def _style_title(ax, title: str):
-    ax.set_title(title, color=_TEXT, fontsize=11, pad=10, loc="left")
-
-
-def _placeholder(ax, message: str):
-    ax.clear()
-    ax.set_facecolor(_PANEL)
-    ax.axis("off")
-    ax.text(
-        0.5,
-        0.5,
-        message,
-        color=_MUTED,
-        fontsize=10,
-        ha="center",
-        va="center",
-        wrap=True,
-        transform=ax.transAxes,
-    )
-
-
-def _fig_to_png(fig) -> bytes:
-    buffer = io.BytesIO()
-    fig.tight_layout()
-    fig.savefig(buffer, format="png", facecolor=fig.get_facecolor())
-    plt.close(fig)
+    frame, _quality = _load_frame()
+    columns = [
+        "id",
+        "player_key",
+        "level_id",
+        "character_id",
+        "completed",
+        "time_s",
+        "survival_s",
+        "takedowns",
+        "takedown_attempts",
+        "takedown_hits",
+        "guard_encounters",
+        "ability_uses",
+        "damage_taken",
+        "deaths",
+        "alerts",
+        "objective_type",
+        "mission_timed",
+        "applied_difficulty",
+        "difficulty_multiplier",
+        "adaptive_applied",
+        "failure_cause",
+        "rating",
+        "created_at",
+    ]
+    if frame.empty:
+        return ",".join(columns) + "\n"
+    out = frame.copy()
+    out["player_key"] = out["player_key"].map(_pseudonym)
+    for column in columns:
+        if column not in out.columns:
+            out[column] = ""
+    buffer = io.StringIO()
+    out[columns].to_csv(buffer, index=False)
     return buffer.getvalue()
 
 
-def _chart_difficulty(runs: pd.DataFrame) -> bytes:
-    fig, ax = _new_figure()
-    if runs.empty:
-        _placeholder(ax, "No gameplay runs recorded yet")
-        return _fig_to_png(fig)
-    buckets = [
-        ("easy\n<0.95", int((runs["difficulty"] < 0.95).sum()), _CYAN),
-        (
-            "standard\n0.95-1.08",
-            int(((runs["difficulty"] >= 0.95) & (runs["difficulty"] < 1.08)).sum()),
-            _ORANGE,
-        ),
-        ("hard\n>=1.08", int((runs["difficulty"] >= 1.08).sum()), _PURPLE),
+def dataset_overview() -> dict:
+    """Compact coverage view used by the dashboard's data-quality panel."""
+    frame, quality = _load_frame()
+    if frame.empty:
+        return {"available": False, "reason": "No gameplay rows stored yet.", "data_quality": quality}
+    telemetry = frame[
+        (frame["takedown_attempts"] > 0)
+        | (frame["ability_uses"] > 0)
+        | (frame["guard_encounters"] > 0)
     ]
-    labels = [b[0] for b in buckets]
-    values = [b[1] for b in buckets]
-    bars = ax.bar(labels, values, color=[b[2] for b in buckets], width=0.55)
-    for bar, value in zip(bars, values):
-        ax.text(
-            bar.get_x() + bar.get_width() / 2,
-            bar.get_height(),
-            str(value),
-            ha="center",
-            va="bottom",
-            color=_TEXT,
-            fontsize=9,
-        )
-    _style_title(ax, "Difficulty distribution (stored runs)")
-    ax.set_ylabel("runs", color=_MUTED, fontsize=8)
-    return _fig_to_png(fig)
-
-
-def _chart_kill_death(runs: pd.DataFrame) -> bytes:
-    fig, ax = _new_figure()
-    if runs.empty:
-        _placeholder(ax, "No gameplay runs recorded yet")
-        return _fig_to_png(fig)
-    modes = list(runs["mode"].unique())
-    avg_kills = [float(runs.loc[runs["mode"] == m, "kills"].mean()) for m in modes]
-    avg_deaths = [float(runs.loc[runs["mode"] == m, "deaths"].mean()) for m in modes]
-    x = np.arange(len(modes))
-    width = 0.36
-    b1 = ax.bar(x - width / 2, avg_kills, width, label="avg kills", color=_CYAN)
-    b2 = ax.bar(x + width / 2, avg_deaths, width, label="avg deaths", color=_ORANGE)
-    for bars in (b1, b2):
-        for bar in bars:
-            ax.text(
-                bar.get_x() + bar.get_width() / 2,
-                bar.get_height(),
-                f"{bar.get_height():.1f}",
-                ha="center",
-                va="bottom",
-                color=_TEXT,
-                fontsize=7,
-            )
-    ax.set_xticks(x)
-    ax.set_xticklabels(modes)
-    legend = ax.legend(facecolor=_PANEL, edgecolor=_GRID, labelcolor=_TEXT, fontsize=8)
-    legend.get_frame().set_alpha(0.9)
-    _style_title(ax, "Average kills vs deaths by mode")
-    return _fig_to_png(fig)
-
-
-def _chart_mission(enriched: pd.DataFrame) -> bytes:
-    fig, ax = _new_figure()
-    relevant = enriched[enriched["missions_total"].fillna(0) > 0] if not enriched.empty else enriched
-    if relevant.empty:
-        _placeholder(ax, "No mission outcome data yet\n(new runs record missions_total / missions_completed)")
-        return _fig_to_png(fig)
-    total = int(relevant["missions_total"].sum())
-    done = int(relevant["missions_completed"].sum())
-    failed = max(0, total - done)
-    bars = ax.bar(["completed", "not completed"], [done, failed], color=[_CYAN, _ORANGE], width=0.5)
-    for bar, value in zip(bars, [done, failed]):
-        ax.text(
-            bar.get_x() + bar.get_width() / 2,
-            bar.get_height(),
-            str(value),
-            ha="center",
-            va="bottom",
-            color=_TEXT,
-            fontsize=9,
-        )
-    _style_title(ax, f"Mission completion ({done}/{total} = {done / total * 100:.0f}%)")
-    return _fig_to_png(fig)
-
-
-def _chart_survival(runs: pd.DataFrame) -> bytes:
-    fig, ax = _new_figure()
-    if runs.empty:
-        _placeholder(ax, "No gameplay runs recorded yet")
-        return _fig_to_png(fig)
-    values = runs["survival_est_s"].dropna().to_numpy()
-    ax.hist(values, bins=min(12, max(3, len(values))), color=_PURPLE, edgecolor=_BG)
-    _style_title(ax, "Estimated survival time per run (duration / (deaths + 1))")
-    ax.set_xlabel("seconds", color=_MUTED, fontsize=8)
-    ax.set_ylabel("runs", color=_MUTED, fontsize=8)
-    return _fig_to_png(fig)
-
-
-def _chart_ability(enriched: pd.DataFrame) -> bytes:
-    fig, ax = _new_figure()
-    if enriched.empty:
-        _placeholder(ax, "No ability usage data yet\n(new runs record ability_uses)")
-        return _fig_to_png(fig)
-    grouped = enriched.groupby("mode")["ability_uses"].mean().sort_values(ascending=False)
-    bars = ax.bar(list(grouped.index), [float(v) for v in grouped.values], color=_CYAN, width=0.5)
-    for bar in bars:
-        ax.text(
-            bar.get_x() + bar.get_width() / 2,
-            bar.get_height(),
-            f"{bar.get_height():.1f}",
-            ha="center",
-            va="bottom",
-            color=_TEXT,
-            fontsize=8,
-        )
-    _style_title(ax, "Average ability uses per run by mode")
-    ax.set_ylabel("uses / run", color=_MUTED, fontsize=8)
-    return _fig_to_png(fig)
-
-
-def _chart_player_performance(runs: pd.DataFrame) -> bytes:
-    fig, ax = _new_figure()
-    if runs.empty:
-        _placeholder(ax, "No player performance data yet")
-        return _fig_to_png(fig)
-    grouped = (
-        runs.groupby("player_name")
-        .agg(total_kills=("kills", "sum"), avg_survival=("survival_est_s", "mean"))
-        .sort_values("total_kills", ascending=False)
-        .head(8)
-        .iloc[::-1]
-    )
-    bars = ax.barh(
-        [str(i) for i in grouped.index],
-        [float(v) for v in grouped["total_kills"]],
-        color=_ORANGE,
-        height=0.6,
-    )
-    for bar in bars:
-        ax.text(
-            bar.get_width(),
-            bar.get_y() + bar.get_height() / 2,
-            f" {int(bar.get_width())}",
-            va="center",
-            color=_TEXT,
-            fontsize=8,
-        )
-    _style_title(ax, "Top players by total kills (stored runs)")
-    ax.set_xlabel("total kills", color=_MUTED, fontsize=8)
-    return _fig_to_png(fig)
-
-
-def build_chart(name: str) -> bytes | None:
-    if name not in CHART_NAMES:
-        return None
-    runs_raw, _ = _load_frames()
-    runs = _prepare_runs(runs_raw)
-    enriched = runs[runs["stats_version"].fillna(0) >= 1] if not runs.empty else runs
-    builders = {
-        "difficulty_distribution": lambda: _chart_difficulty(runs),
-        "kill_death_by_mode": lambda: _chart_kill_death(runs),
-        "mission_completion": lambda: _chart_mission(enriched),
-        "survival_duration": lambda: _chart_survival(runs),
-        "ability_usage": lambda: _chart_ability(enriched),
-        "player_performance": lambda: _chart_player_performance(runs),
+    return {
+        "available": True,
+        "generated_at": _now_iso(),
+        "players": int(frame["player_key"].nunique()),
+        "runs": int(len(frame)),
+        "runs_with_telemetry": int(len(telemetry)),
+        "telemetry_coverage": _rate(len(telemetry), len(frame)),
+        "first_run": frame["created_at"].min(),
+        "last_run": frame["created_at"].max(),
+        "data_quality": quality,
     }
-    png = builders[name]()
-    try:
-        out_dir = db.DB_DIR / "analytics"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / f"{name}.png").write_bytes(png)
-    except OSError:
-        pass
-    return png

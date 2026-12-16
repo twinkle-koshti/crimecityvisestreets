@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Regenerate the clearly labelled synthetic training CSV only.
+"""Regenerate the clearly labelled synthetic demonstration CSV only.
 
 Usage (from the backend folder):
     .venv/Scripts/python ml/generate_data.py
@@ -23,7 +23,7 @@ from app.ml.dataset import (  # noqa: E402
     generate_synthetic_dataset,
     save_dataset,
 )
-from app.ml.trainer import DEFAULT_ARTIFACT_DIR, DATASET_FILENAME  # noqa: E402
+from app.ml.trainer import DATASET_FILENAME, DEFAULT_ARTIFACT_DIR  # noqa: E402
 
 
 def main() -> int:
@@ -42,7 +42,7 @@ def main() -> int:
                 "rows": int(len(frame)),
                 "seed": args.seed,
                 "sha256": sha,
-                "label_counts": frame["recommended_difficulty_label"].value_counts().to_dict(),
+                "completed_counts": frame["completed"].value_counts().to_dict(),
                 "output": str(args.output),
             },
             indent=2,

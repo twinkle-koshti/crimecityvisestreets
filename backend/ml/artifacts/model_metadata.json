@@ -1,114 +1,174 @@
 {
-  "model_name": "SuperheroArena3D Advisory Difficulty Classifier",
-  "model_version": "1.0.0",
-  "trained_at": "2026-12-14T11:57:14.004166+00:00",
-  "model_file": "difficulty_model.joblib",
-  "model_type": "logistic_regression",
-  "model_class": "Pipeline",
-  "task": "3-class classification: easy / standard / hard",
+  "model_name": "Crime City: Vice Streets Mission Outcome Model",
+  "model_version": "2.0.0",
+  "trained_at": "2026-12-16T11:10:58.216187+00:00",
+  "model_file": "mission_success_model.joblib",
+  "model_type": "random_forest",
+  "model_class": "RandomForestClassifier",
+  "task": "binary classification: mission completed vs failed",
   "features": [
     "player_level",
-    "kills",
-    "deaths",
-    "accuracy",
-    "avg_survival_s",
-    "mission_completion_rate",
-    "damage_received",
-    "ability_usage_per_min"
+    "mission_level",
+    "mission_tier",
+    "mission_timed",
+    "prior_runs",
+    "prior_completion_rate",
+    "prior_avg_time_s",
+    "prior_avg_takedowns",
+    "prior_avg_alerts",
+    "prior_avg_ability_uses",
+    "prior_avg_survival_s",
+    "prior_takedown_accuracy",
+    "prior_death_rate",
+    "character_kestrel",
+    "character_vesper",
+    "character_mistral",
+    "objective_eliminate",
+    "objective_extract",
+    "objective_collect",
+    "objective_targets",
+    "objective_survive"
   ],
   "feature_labels": {
-    "player_level": "Player level",
-    "kills": "Kills per run",
-    "deaths": "Deaths per run",
-    "accuracy": "Bolt accuracy (0-1)",
-    "avg_survival_s": "Average survival time (s)",
-    "mission_completion_rate": "Mission completion rate (0-1)",
-    "damage_received": "Damage received per run",
-    "ability_usage_per_min": "Ability uses per minute"
+    "player_level": "Player progression level",
+    "mission_level": "Mission level id",
+    "mission_tier": "Mission tier (1-10)",
+    "mission_timed": "Mission has a time limit",
+    "prior_runs": "Previous recorded runs",
+    "prior_completion_rate": "Previous completion rate",
+    "prior_avg_time_s": "Previous average run time (s)",
+    "prior_avg_takedowns": "Previous takedowns per run",
+    "prior_avg_alerts": "Previous alerts per run",
+    "prior_avg_ability_uses": "Previous ability uses per run",
+    "prior_avg_survival_s": "Previous average survival time (s)",
+    "prior_takedown_accuracy": "Previous strike accuracy",
+    "prior_death_rate": "Previous death rate",
+    "character_kestrel": "Character: Kestrel",
+    "character_vesper": "Character: Vesper",
+    "character_mistral": "Character: Mistral",
+    "objective_eliminate": "Objective: eliminate",
+    "objective_extract": "Objective: extract",
+    "objective_collect": "Objective: collect",
+    "objective_targets": "Objective: targets",
+    "objective_survive": "Objective: survive"
   },
   "feature_bounds": {
     "player_level": [
       1.0,
       100.0
     ],
-    "kills": [
-      0.0,
-      100000.0
+    "mission_level": [
+      1.0,
+      100.0
     ],
-    "deaths": [
-      0.0,
-      100000.0
+    "mission_tier": [
+      1.0,
+      10.0
     ],
-    "accuracy": [
+    "mission_timed": [
       0.0,
       1.0
     ],
-    "avg_survival_s": [
+    "prior_runs": [
       0.0,
-      7200.0
+      100000.0
     ],
-    "mission_completion_rate": [
+    "prior_completion_rate": [
       0.0,
       1.0
     ],
-    "damage_received": [
+    "prior_avg_time_s": [
       0.0,
-      1000000.0
+      3600.0
     ],
-    "ability_usage_per_min": [
+    "prior_avg_takedowns": [
       0.0,
-      100000.0
+      200.0
+    ],
+    "prior_avg_alerts": [
+      0.0,
+      1000.0
+    ],
+    "prior_avg_ability_uses": [
+      0.0,
+      200.0
+    ],
+    "prior_avg_survival_s": [
+      0.0,
+      3600.0
+    ],
+    "prior_takedown_accuracy": [
+      0.0,
+      1.0
+    ],
+    "prior_death_rate": [
+      0.0,
+      1.0
+    ],
+    "character_kestrel": [
+      0.0,
+      1.0
+    ],
+    "character_vesper": [
+      0.0,
+      1.0
+    ],
+    "character_mistral": [
+      0.0,
+      1.0
+    ],
+    "objective_eliminate": [
+      0.0,
+      1.0
+    ],
+    "objective_extract": [
+      0.0,
+      1.0
+    ],
+    "objective_collect": [
+      0.0,
+      1.0
+    ],
+    "objective_targets": [
+      0.0,
+      1.0
+    ],
+    "objective_survive": [
+      0.0,
+      1.0
     ]
   },
-  "classes": [
-    "easy",
-    "hard",
-    "standard"
-  ],
-  "label_to_difficulty": {
-    "easy": 0.85,
-    "standard": 1.0,
-    "hard": 1.15
-  },
-  "label_descriptions": {
-    "easy": "Relaxed enemies - recommended for new or recovering players.",
-    "standard": "Balanced enemies - the default adaptive baseline.",
-    "hard": "Tougher, faster enemies - recommended for confident players."
+  "recommendation_bands": {
+    "easy_below": 0.42,
+    "hard_from": 0.72,
+    "label_to_difficulty": {
+      "easy": 0.88,
+      "standard": 1.0,
+      "hard": 1.08
+    },
+    "label_descriptions": {
+      "easy": "Guard vision reduced ~12%: recommended while the model expects a low completion chance.",
+      "standard": "Baseline guard vision: the model expects a balanced mission.",
+      "hard": "Guard vision increased ~8%: recommended when the model expects a comfortable win."
+    }
   },
   "dataset": {
     "label": "SYNTHETIC_GENERATED_DATASET_NOT_REAL_PLAYER_DATA",
+    "origin": "synthetic_generated",
     "synthetic": true,
     "is_real_player_data": false,
-    "description": "Synthetic gameplay profiles generated with numpy.random.default_rng(seed=42). Each row samples a latent player skill value and derives features with noise, then assigns an advisory difficulty label using fixed thresholds (easy < 0.2, standard < 0.38, hard otherwise). No real player records are used for training in this release.",
+    "description": "Synthetic pre-run feature rows generated with numpy.random.default_rng(seed=42). A latent skill value drives prior-run aggregates; a logistic outcome function with noise produces the completed label. No real player records are used.",
     "file": "training_data.csv",
-    "rows": 1200,
+    "rows": 1600,
     "seed": 42,
-    "sha256": "bdc38c4e458a93d11ea6e3e4678107aeadde1276d219dc574f2d252f43614d9b",
-    "label_thresholds": {
-      "easy_below": 0.2,
-      "hard_from": 0.38
-    },
-    "columns": [
-      "player_level",
-      "kills",
-      "deaths",
-      "accuracy",
-      "avg_survival_s",
-      "mission_completion_rate",
-      "damage_received",
-      "ability_usage_per_min",
-      "recommended_difficulty_label",
-      "recommended_difficulty",
-      "data_origin",
-      "is_synthetic"
-    ]
+    "sha256": "c34542df0e4bfa2521f8170e4c50d4fa856801860de064636f99287e3c30db4c"
   },
   "split": {
     "method": "stratified train_test_split",
     "test_size": 0.2,
     "random_state": 42,
-    "train_rows": 960,
-    "test_rows": 240
+    "train_rows": 1280,
+    "test_rows": 320
   },
   "libraries": {
     "python": "3.13.15",
@@ -117,8 +177,7 @@
     "scikit_learn": "1.6.1",
     "joblib": "1.6.0"
   },
-  "artifact_sha256": "76a0d7860f44d8ae4844e405981c02337bfc0ef55b23053d1b11031bbf67d40a",
+  "artifact_sha256": "5e6a53574578bab2f5109a19164c1abed69f2bb79e719e00677502275f90623f",
   "advisory_only": true,
-  "controls_realtime_combat": false,
-  "controls_multiplayer": false
+  "controls_realtime_combat": false
 }

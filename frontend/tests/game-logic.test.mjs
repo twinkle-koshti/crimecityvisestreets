@@ -16,7 +16,7 @@ import {
   objectiveLabel,
   objectiveSummary,
 } from '../src/levels.js';
-import { CHARACTERS, GUARD_TYPES, TAKEDOWN_RANGE } from '../src/config.js';
+import { CHARACTERS, GUARD_TYPES, TAKEDOWN_RANGE, API_BASE, WS_URL, normalizeApiBase, resolveApiBase, toWebSocketUrl } from '../src/config.js';
 import { GridPathfinder } from '../src/pathfinding.js';
 import {
   resolveCircle,
@@ -515,4 +515,44 @@ test('generating all 100 missions from scratch stays fast (on-demand generator)'
   const t1 = performance.now();
   for (let i = 0; i < 1000; i++) getLevel((i % 100) + 1);
   assert.ok(performance.now() - t1 < 200);
+});
+
+test('deployment config resolves the production API base and wss WebSocket URL', () => {
+  const PROD = 'https://crime-city-vice-backend.onrender.com';
+
+  assert.equal(normalizeApiBase(`${PROD}/`), PROD);
+  assert.equal(normalizeApiBase('  '), '');
+  assert.equal(normalizeApiBase('not-a-url'), '');
+
+  // Env value wins in production builds.
+  assert.equal(resolveApiBase(PROD, null), PROD);
+  // Local development keeps loopback/LAN URLs on port 8000.
+  assert.equal(resolveApiBase('', { hostname: 'localhost' }), 'http://localhost:8000');
+  assert.equal(resolveApiBase('', { hostname: '127.0.0.1' }), 'http://127.0.0.1:8000');
+  assert.equal(resolveApiBase('', { hostname: '192.168.1.20' }), 'http://192.168.1.20:8000');
+  // A public host with no env value never invents a backend host.
+  assert.equal(resolveApiBase('', { hostname: 'crimecityvisestreets.pages.dev' }), '');
+  // Tooling/Node (no location) falls back to the local backend.
+  assert.equal(resolveApiBase(undefined, null), 'http://127.0.0.1:8000');
+
+  // https -> wss, http -> ws, always on the configured backend host.
+  assert.equal(toWebSocketUrl(PROD), 'wss://crime-city-vice-backend.onrender.com/ws');
+  assert.equal(toWebSocketUrl('http://127.0.0.1:8000'), 'ws://127.0.0.1:8000/ws');
+  assert.equal(toWebSocketUrl(PROD, 'ws'), 'wss://crime-city-vice-backend.onrender.com/ws');
+  // Same-origin fallback is only assumed for local dev hosts; a public host
+  // with no configured backend never guesses a WebSocket target.
+  assert.equal(
+    toWebSocketUrl('', '/ws', { hostname: 'crimecityvisestreets.pages.dev' }),
+    '',
+  );
+  assert.equal(
+    toWebSocketUrl('', '/ws', { hostname: '192.168.1.20' }),
+    'ws://192.168.1.20:8000/ws',
+  );
+  // No browser location (tooling) uses the local backend.
+  assert.equal(toWebSocketUrl('', '/ws', null), 'ws://127.0.0.1:8000/ws');
+
+  // Build-time exports exist and use a WebSocket scheme.
+  assert.equal(typeof API_BASE, 'string');
+  assert.match(WS_URL, /^wss?:\/\//);
 });

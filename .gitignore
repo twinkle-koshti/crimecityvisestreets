@@ -13,6 +13,9 @@ backend/data/
 *.db
 .env
 .env.*
+# Public build-time frontend config (VITE_* values contain no secrets)
+!frontend/.env.production
+!frontend/.env.example
 
 # Editors and OS
 .vscode/

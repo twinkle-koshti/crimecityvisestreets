@@ -41,6 +41,25 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _coerce_int(value, default: int = 0, lo: int = 0, hi: int = 1_000_000) -> int:
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError):
+        number = default
+    return max(lo, min(hi, number))
+
+
+def _coerce_float(value, default: float = 0.0, lo: float = 0.0, hi: float = 1_000_000.0) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = default
+    if number != number or number in (float("inf"), float("-inf")):
+        number = default
+    return max(lo, min(hi, number))
+
+
+
 @contextmanager
 def _connect():
     path = Path(DB_PATH)
@@ -107,8 +126,69 @@ def init_db():
 
             CREATE INDEX IF NOT EXISTS idx_hunter_runs_player
                 ON hunter_runs(player_key, created_at);
+
+            CREATE TABLE IF NOT EXISTS ml_predictions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                player_key TEXT NOT NULL,
+                level_id INTEGER,
+                predicted_label TEXT NOT NULL,
+                predicted_success REAL,
+                confidence REAL,
+                applied_difficulty TEXT NOT NULL DEFAULT 'standard',
+                difficulty_multiplier REAL NOT NULL DEFAULT 1.0,
+                model_version TEXT,
+                source TEXT NOT NULL DEFAULT 'ml_model',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_ml_predictions_player
+                ON ml_predictions(player_key, created_at);
+
+            CREATE TABLE IF NOT EXISTS ml_models (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_version TEXT NOT NULL,
+                model_type TEXT NOT NULL,
+                trained_at TEXT NOT NULL,
+                dataset_origin TEXT NOT NULL,
+                dataset_rows INTEGER NOT NULL DEFAULT 0,
+                artifact_sha256 TEXT,
+                metrics_json TEXT NOT NULL DEFAULT '{}',
+                is_active INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
             """
         )
+        # Telemetry columns are added without touching existing rows. Older
+        # databases (and older clients) keep working with default values.
+        _ensure_columns(
+            conn,
+            "hunter_runs",
+            {
+                "survival_s": "REAL NOT NULL DEFAULT 0",
+                "guard_encounters": "INTEGER NOT NULL DEFAULT 0",
+                "takedown_attempts": "INTEGER NOT NULL DEFAULT 0",
+                "takedown_hits": "INTEGER NOT NULL DEFAULT 0",
+                "ability_uses": "INTEGER NOT NULL DEFAULT 0",
+                "damage_taken": "INTEGER NOT NULL DEFAULT 0",
+                "deaths": "INTEGER NOT NULL DEFAULT 0",
+                "objective_type": "TEXT NOT NULL DEFAULT ''",
+                "mission_timed": "INTEGER NOT NULL DEFAULT 0",
+                "applied_difficulty": "TEXT NOT NULL DEFAULT 'standard'",
+                "difficulty_multiplier": "REAL NOT NULL DEFAULT 1.0",
+                "adaptive_applied": "INTEGER NOT NULL DEFAULT 0",
+                "failure_cause": "TEXT NOT NULL DEFAULT ''",
+                "is_tutorial": "INTEGER NOT NULL DEFAULT 0",
+                "client_version": "TEXT NOT NULL DEFAULT ''",
+            },
+        )
+
+
+def _ensure_columns(conn, table: str, columns: dict[str, str]):
+    """Add missing columns to an existing table (SQLite has no IF NOT EXISTS)."""
+    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    for name, ddl in columns.items():
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
 
 def log_event(event: str):
@@ -339,6 +419,31 @@ def record_run(player_key: str, payload: dict) -> dict:
     rating = str(payload.get("rating", "B")).upper()
     if rating not in RATING_RANK:
         rating = "B"
+
+    # Gameplay telemetry (all optional so older clients keep working).
+    survival_s = _coerce_float(payload.get("survival_s"), default=time_s, lo=0.0, hi=3600.0)
+    guard_encounters = _coerce_int(payload.get("guard_encounters"), lo=0, hi=1000)
+    takedown_attempts = _coerce_int(payload.get("takedown_attempts"), lo=0, hi=2000)
+    takedown_hits = _coerce_int(payload.get("takedown_hits"), lo=0, hi=takedown_attempts)
+    if takedown_hits < takedowns:
+        takedown_hits = takedowns
+    ability_uses = _coerce_int(payload.get("ability_uses"), lo=0, hi=2000)
+    damage_taken = _coerce_int(payload.get("damage_taken"), lo=0, hi=100000)
+    deaths = _coerce_int(payload.get("deaths"), lo=0, hi=100)
+    objective_type = str(payload.get("objective_type") or "")[:32]
+    mission_timed = 1 if payload.get("mission_timed") else 0
+    applied_difficulty = str(payload.get("applied_difficulty") or "standard").lower()
+    if applied_difficulty not in ("easy", "standard", "hard"):
+        applied_difficulty = "standard"
+    difficulty_multiplier = _coerce_float(
+        payload.get("difficulty_multiplier"), default=1.0, lo=0.5, hi=2.0
+    )
+    adaptive_applied = 1 if payload.get("adaptive_applied") else 0
+    failure_cause = str(payload.get("failure_cause") or "").lower()[:24]
+    if failure_cause not in ("", "death", "alarm", "time", "objective", "other"):
+        failure_cause = "other"
+    is_tutorial = 1 if payload.get("is_tutorial") else 0
+    client_version = str(payload.get("client_version") or "")[:24]
     now = _now()
 
     with _connect() as conn:
@@ -425,8 +530,12 @@ def record_run(player_key: str, payload: dict) -> dict:
             """
             INSERT INTO hunter_runs
                 (player_key, level_id, character_id, completed, time_s, takedowns,
-                 coins_collected, gems_collected, alerts, rating, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 coins_collected, gems_collected, alerts, rating, created_at,
+                 survival_s, guard_encounters, takedown_attempts, takedown_hits,
+                 ability_uses, damage_taken, deaths, objective_type, mission_timed,
+                 applied_difficulty, difficulty_multiplier, adaptive_applied,
+                 failure_cause, is_tutorial, client_version)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 player_key,
@@ -440,23 +549,166 @@ def record_run(player_key: str, payload: dict) -> dict:
                 alerts,
                 rating,
                 now,
+                round(survival_s, 2),
+                guard_encounters,
+                takedown_attempts,
+                takedown_hits,
+                ability_uses,
+                damage_taken,
+                deaths,
+                objective_type,
+                mission_timed,
+                applied_difficulty,
+                round(difficulty_multiplier, 3),
+                adaptive_applied,
+                failure_cause,
+                is_tutorial,
+                client_version,
             ),
         )
         return _profile_from_conn(conn, player_key)
 
 
-def recent_runs(player_key: str, limit: int = 20) -> list[dict]:
+def recent_runs(player_key: str, limit: int = 20, include_tutorial: bool = False) -> list[dict]:
     limit = max(1, min(100, int(limit)))
+    where = "player_key = ?"
+    if not include_tutorial:
+        where += " AND is_tutorial = 0"
     with _connect() as conn:
         rows = conn.execute(
-            """
-            SELECT id, level_id, character_id, completed, time_s, takedowns,
-                   coins_collected, gems_collected, alerts, rating, created_at
+            f"""
+            SELECT *
             FROM hunter_runs
-            WHERE player_key = ?
+            WHERE {where}
             ORDER BY id DESC
             LIMIT ?
             """,
             (player_key, limit),
         ).fetchall()
         return [dict(row) for row in rows]
+
+
+def all_runs(include_tutorial: bool = False, limit: int | None = None) -> list[dict]:
+    """Every stored run, newest last, for analytics/ML dataset building."""
+    where = "" if include_tutorial else "WHERE is_tutorial = 0"
+    sql = f"SELECT * FROM hunter_runs {where} ORDER BY id ASC"
+    params: tuple = ()
+    if limit is not None:
+        sql += " LIMIT ?"
+        params = (max(1, int(limit)),)
+    with _connect() as conn:
+        rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+
+
+def run_count(include_tutorial: bool = False) -> int:
+    where = "" if include_tutorial else "WHERE is_tutorial = 0"
+    with _connect() as conn:
+        row = conn.execute(f"SELECT COUNT(*) FROM hunter_runs {where}").fetchone()
+        return int(row[0])
+
+
+def player_run_counts() -> list[dict]:
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT player_key, COUNT(*) AS runs
+            FROM hunter_runs
+            WHERE is_tutorial = 0
+            GROUP BY player_key
+            ORDER BY runs DESC
+            """
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def log_prediction(
+    player_key: str,
+    level_id: int | None,
+    predicted_label: str,
+    predicted_success: float | None,
+    confidence: float | None,
+    applied_difficulty: str,
+    difficulty_multiplier: float,
+    model_version: str | None,
+    source: str,
+) -> None:
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO ml_predictions
+                (player_key, level_id, predicted_label, predicted_success,
+                 confidence, applied_difficulty, difficulty_multiplier,
+                 model_version, source, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                player_key,
+                level_id,
+                predicted_label,
+                None if predicted_success is None else round(float(predicted_success), 4),
+                None if confidence is None else round(float(confidence), 4),
+                applied_difficulty,
+                round(float(difficulty_multiplier), 3),
+                model_version,
+                source,
+                _now(),
+            ),
+        )
+
+
+def prediction_rows(limit: int = 1000) -> list[dict]:
+    limit = max(1, min(100000, int(limit)))
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM ml_predictions ORDER BY id ASC LIMIT ?", (limit,)
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def register_model(
+    model_version: str,
+    model_type: str,
+    trained_at: str,
+    dataset_origin: str,
+    dataset_rows: int,
+    artifact_sha256: str | None,
+    metrics: dict | None = None,
+) -> None:
+    """Record a trained model and mark it as the active registry entry."""
+    with _connect() as conn:
+        conn.execute("UPDATE ml_models SET is_active = 0")
+        conn.execute(
+            """
+            INSERT INTO ml_models
+                (model_version, model_type, trained_at, dataset_origin,
+                 dataset_rows, artifact_sha256, metrics_json, is_active, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (
+                model_version,
+                model_type,
+                trained_at,
+                dataset_origin,
+                int(dataset_rows),
+                artifact_sha256,
+                json.dumps(metrics or {}),
+                _now(),
+            ),
+        )
+
+
+def active_model() -> dict | None:
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM ml_models WHERE is_active = 1 ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return None
+        data = dict(row)
+        try:
+            data["metrics"] = json.loads(data.pop("metrics_json") or "{}")
+        except (TypeError, ValueError):
+            data["metrics"] = {}
+        return data
+

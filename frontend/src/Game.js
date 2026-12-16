@@ -12,6 +12,7 @@ import {
   PICKUP_RADIUS,
   EXIT_RADIUS,
   REWARDS,
+  PRODUCT_VERSION,
 } from './config.js';
 import { clamp, damp, dist2D } from './geometry.js';
 import { MISSION_CONFIGS, REGIONS, getLevel, getLevelConfig } from './levels.js';
@@ -26,6 +27,7 @@ import { Guard } from './Guard.js';
 import { Input } from './Input.js';
 import { WorldBeacon } from './Markers.js';
 import { UI, formatTime } from './UI.js';
+import { adaptiveView, applyAdaptiveVision } from './analytics.js';
 import { createAssassinModel, updateAssassinRig, disposeModel } from './models.js';
 
 const MENU_CAM_POS = new THREE.Vector3(0, 3.15, 8.9);
@@ -72,6 +74,23 @@ export class Game {
     this.alerts = 0;
     this.takedowns = 0;
     this.rewards = { coins: 0, gems: 0 };
+    // Gameplay telemetry for the ML/analytics pipeline.
+    this.takedownAttempts = 0;
+    this.takedownHits = 0;
+    this.abilityUses = 0;
+    this.guardEncounters = 0;
+    this.damageTaken = 0;
+    this.deaths = 0;
+    this.failureCause = '';
+    this._encounteredGuards = new Set();
+    this.adaptive = null;
+    this.adaptiveView = null;
+    this.runDifficultyMode = 'standard';
+    this.runDifficultyMultiplier = 1;
+    this.runObjectiveType = 'eliminate';
+    this.runMissionTimed = false;
+    this.runAdaptiveApplied = false;
+    this._adaptiveRequest = 0;
     this.objectiveCollected = 0;
     this.exitUnlocked = false;
     this.exitUnlockedAnnounced = false;
@@ -111,6 +130,7 @@ export class Game {
       openCharacters: () => this.openPanel('characters'),
       openHelp: () => this.openPanel('help'),
       openSettings: () => this.openPanel('settings'),
+      openDataLab: () => this.openDataLab(),
       backFromPanel: () => this.closePanel(),
       toggleSound: () => this.toggleSound(),
       changeSetting: (key, value, opts) => this.changeSetting(key, value, opts),
@@ -203,6 +223,7 @@ export class Game {
     this.ui.renderCharacters(this.profile);
     this.ui.renderSettings(this.profile.settings);
     this.ui.updateWallet(this.profile);
+    this.refreshAdaptive().catch(() => {});
 
     this.state = 'menu';
     this.ui.showScreen('menu');
@@ -464,6 +485,34 @@ export class Game {
     if (this.state === 'menu') this.ui.renderMenu(this.profile, this.selectedLevelId);
   }
 
+  async refreshAdaptive(levelId = this.selectedLevelId) {
+    const level = getLevelConfig(levelId);
+    if (!level) return null;
+    const requestId = ++this._adaptiveRequest;
+    const data = await this.persistence.fetchAdaptive(level.id, {
+      characterId: this.profile?.selected_character,
+      objectiveType: level.objective?.type || 'eliminate',
+      missionTimed: !!level.timeLimit,
+      missionTier: level.tier,
+    });
+    if (requestId !== this._adaptiveRequest) return null;
+    this.adaptive = data;
+    this.adaptiveView = adaptiveView(data);
+    this.ui.setAdaptiveRecommendation?.(this.adaptiveView, level);
+    return data;
+  }
+
+  async openDataLab() {
+    this.panelReturn = this.state === 'paused' || this.state === 'tutorialDone' ? 'pause' : 'menu';
+    this.activePanel = 'datalab';
+    this.ui.showOverlay(null);
+    this.ui.renderDataLabLoading?.();
+    this.ui.showScreen('datalab');
+    const data = await this.persistence.fetchAnalytics({ days: 14 });
+    const rec = this.adaptiveView || adaptiveView(this.adaptive);
+    this.ui.renderDataLab(data, rec);
+  }
+
   handleEscape() {
     if (this.activePanel) {
       this.audio.play('back');
@@ -494,6 +543,7 @@ export class Game {
     this.selectedLevelId = level.id;
     this.audio.play('select');
     this.ui.renderMenu(this.profile, this.selectedLevelId);
+    this.refreshAdaptive(level.id).catch(() => {});
   }
 
   selectRegion(index) {
@@ -504,6 +554,7 @@ export class Game {
     const pick = [...regionMissions].reverse().find((m) => unlocked.includes(m.id));
     if (pick) this.selectedLevelId = pick.id;
     this.ui.renderMenu(this.profile, this.selectedLevelId, index);
+    this.refreshAdaptive(this.selectedLevelId).catch(() => {});
   }
 
   playSelectedLevel() {
@@ -590,6 +641,14 @@ export class Game {
     this.alerts = 0;
     this.takedowns = 0;
     this.rewards = { coins: 0, gems: 0 };
+    this.takedownAttempts = 0;
+    this.takedownHits = 0;
+    this.abilityUses = 0;
+    this.guardEncounters = 0;
+    this.damageTaken = 0;
+    this.deaths = 0;
+    this.failureCause = '';
+    this._encounteredGuards = new Set();
     this.objectiveCollected = 0;
     this.exitUnlocked = false;
     this.exitUnlockedAnnounced = false;
@@ -613,6 +672,27 @@ export class Game {
     if (!CHARACTERS_BY_ID[characterId] || !owned.includes(characterId)) characterId = 'kestrel';
     this.characterId = characterId;
 
+    // Adaptive difficulty: only apply a recommendation that was computed for
+    // this exact mission; otherwise fall back to the level's own baseline.
+    const recForLevel = this.adaptive && Number(this.adaptive.level_id) === level.id;
+    this.adaptiveView = adaptiveView(recForLevel ? this.adaptive : null);
+    this.runAdaptiveApplied = !!this.adaptiveView.available;
+    this.runDifficultyMode = this.adaptiveView.available ? this.adaptiveView.label : 'standard';
+    this.runDifficultyMultiplier = this.adaptiveView.available ? this.adaptiveView.multiplier : 1;
+    this.runObjectiveType = level.objective?.type || 'eliminate';
+    this.runMissionTimed = !!level.timeLimit;
+    if (!tutorialMode && this.runAdaptiveApplied) {
+      const demo = this.adaptiveView.isDemo ? ' · demo model' : '';
+      const chance = this.adaptiveView.successPercent
+        ? ` · predicted clear chance ${this.adaptiveView.successPercent}`
+        : '';
+      this.ui.toast(
+        `Adaptive difficulty: ${this.runDifficultyMode.toUpperCase()}${chance}${demo}`,
+        'info',
+        'chart',
+      );
+    }
+
     this.arena = new Arena(this.scene, level);
     this.city = new City(this.scene, this.arena, { themeId: level.themeId, tier: this._tier });
     this.effects = new Effects(this.scene);
@@ -634,7 +714,7 @@ export class Game {
         onHideChange: (hidden) => this._onHideChange(hidden),
         onHurt: (amount) => this._onHurt(amount),
         onDeath: () => {
-          this.gameOver();
+          this.gameOver(null, { death: true, cause: 'death' });
         },
         onLand: (impact, hadChute) => {
           if (hadChute) this.ui.toast('Touchdown — parachute stowed', 'info', 'parachute');
@@ -687,7 +767,7 @@ export class Game {
         target: !!g.target,
         boss: !!(level.objective?.boss && g.target),
         tier: this._tier,
-        visionScale: level.visionScale ?? 1,
+        visionScale: applyAdaptiveVision(level.visionScale ?? 1, this.adaptiveView),
         showEnemyMarkers: this.profile?.settings?.showEnemyMarkers !== false,
       });
     });
@@ -833,6 +913,7 @@ export class Game {
     this.ui.showScreen('menu');
     this._ensureSelectedLevel();
     this.ui.renderMenu(this.profile, this.selectedLevelId);
+    this.refreshAdaptive(this.selectedLevelId).catch(() => {});
     this._setShowcaseCharacter(this.profile.selected_character || 'kestrel');
     this._snapMenuCamera();
     document.title = GAME.title;
@@ -854,6 +935,7 @@ export class Game {
       }
       return;
     }
+    this.damageTaken += Math.max(0, Math.round(Number(amount) || 0));
     this.shake(0.34, 0.34);
     if (this.assassin && this.assassin.alive) {
       this.ui.toast(`-${amount} vitality`, 'error', 'heart');
@@ -870,9 +952,13 @@ export class Game {
       this.shake(0.12, 0.16);
       return;
     }
+    this._encounteredGuards.add(guard);
+    this.guardEncounters = this._encounteredGuards.size;
     this.alerts++;
     if (this.level?.maxAlerts === 0) {
-      this.gameOver('Alarm raised — this Silent Run contract fails if any guard detects you.');
+      this.gameOver('Alarm raised — this Silent Run contract fails if any guard detects you.', {
+        cause: 'alarm',
+      });
       return;
     }
     const px = player?.x ?? guard.lastKnown.x;
@@ -955,7 +1041,7 @@ export class Game {
         wait: 2,
         target: false,
         tier: this._tier,
-        visionScale: this.level.visionScale ?? 1,
+        visionScale: applyAdaptiveVision(this.level.visionScale ?? 1, this.adaptiveView),
         reinforcement: true,
         hunt: { x: px, z: pz },
         startState: 'SEARCH',
@@ -1783,6 +1869,7 @@ export class Game {
   }
 
   _onGuardDown(target, angle) {
+    this.takedownHits++;
     this.takedowns++;
     if (this.tutorial) this.tutorial.takedownDone = true;
     this.effects.takedown({ x: target.x, z: target.z }, angle, this.assassin.cfg.palette.glow);
@@ -1805,6 +1892,7 @@ export class Game {
       return;
     }
     if (!a.canTakedown()) return;
+    this.takedownAttempts++;
     const target = this._findTakedownTarget();
     if (!target) {
       // Whiff feedback only — no elimination and no animation lock.
@@ -1827,6 +1915,7 @@ export class Game {
       if (res?.killed) {
         this._onGuardDown(target, angle);
       } else if (res) {
+        this.takedownHits++;
         this.audio.play('stagger');
         this.shake(0.26, 0.26);
         const guardName = target.displayName || target.cfg.name;
@@ -1843,6 +1932,7 @@ export class Game {
       return;
     }
     if (res) {
+      this.takedownHits++;
       this.effects.slash({ x: target.x, z: target.z }, angle, {
         color: 0xffd36b,
         duration: 0.22,
@@ -2008,6 +2098,7 @@ export class Game {
     }
     const ok = this.assassin.tryUseAbility();
     if (ok) {
+      this.abilityUses++;
       const name = this.assassin.abilityName;
       const short = { dash: 'Phantom Dash', veil: 'Shadow Veil', gale: 'Gale Step' };
       this.ui.toast(short[this.assassin.abilityId] || name, 'info', this.assassin.abilityInfo.icon);
@@ -2125,11 +2216,31 @@ export class Game {
       gems_collected: rewards.gems,
       alerts: this.alerts,
       rating,
+      survival_s: timeS,
+      guard_encounters: this.guardEncounters,
+      takedown_attempts: this.takedownAttempts,
+      takedown_hits: this.takedownHits,
+      ability_uses: this.abilityUses,
+      damage_taken: this.damageTaken,
+      deaths: this.deaths,
+      objective_type: this.runObjectiveType,
+      mission_timed: this.runMissionTimed,
+      applied_difficulty: this.runDifficultyMode,
+      difficulty_multiplier: this.runDifficultyMultiplier,
+      adaptive_applied: this.runAdaptiveApplied,
+      failure_cause: '',
+      is_tutorial: !!this._tutorialActive,
+      client_version: PRODUCT_VERSION,
     };
     try {
       const res = await this.persistence.submitRun(payload);
       profile = res.profile;
       offline = !!res.offline;
+      if (res.adaptive) {
+        this.adaptive = res.adaptive;
+        this.adaptiveView = adaptiveView(res.adaptive);
+        this.ui.setAdaptiveRecommendation?.(this.adaptiveView);
+      }
     } catch (err) {
       try {
         profile = this.persistence._applyRunLocal(payload);
@@ -2176,10 +2287,12 @@ export class Game {
     }
   }
 
-  async gameOver(reasonOverride = null) {
+  async gameOver(reasonOverride = null, opts = {}) {
     if (this.state !== 'playing' || this._runResolved) return;
     this._runResolved = true;
     this.state = 'gameover';
+    this.deaths = opts.death ? 1 : 0;
+    this.failureCause = opts.cause || (opts.death ? 'death' : 'other');
     const seq = this._runSeq;
     this.input.clear();
     const level = this.level;
@@ -2198,12 +2311,31 @@ export class Game {
       gems_collected: 0,
       alerts: this.alerts,
       rating: 'B',
+      survival_s: timeS,
+      guard_encounters: this.guardEncounters,
+      takedown_attempts: this.takedownAttempts,
+      takedown_hits: this.takedownHits,
+      ability_uses: this.abilityUses,
+      damage_taken: this.damageTaken,
+      deaths: this.deaths,
+      objective_type: this.runObjectiveType,
+      mission_timed: this.runMissionTimed,
+      applied_difficulty: this.runDifficultyMode,
+      difficulty_multiplier: this.runDifficultyMultiplier,
+      adaptive_applied: this.runAdaptiveApplied,
+      failure_cause: this.failureCause,
+      is_tutorial: !!this._tutorialActive,
+      client_version: PRODUCT_VERSION,
     };
     try {
       const res = await this.persistence.submitRun(payload);
       if (res?.profile) {
         this.persistence.profile = res.profile;
         this.persistence.saveLocal();
+      }
+      if (res?.adaptive) {
+        this.adaptive = res.adaptive;
+        this.adaptiveView = adaptiveView(res.adaptive);
       }
     } catch {
       /* failed runs are never rewarded; ignore logging errors */
@@ -2318,7 +2450,7 @@ export class Game {
     if (!this.assassin || !this.arena) return;
     this.elapsed += dt;
     if (!this.tutorial && this.level?.timeLimit && this.elapsed > this.level.timeLimit) {
-      this.gameOver('Extraction window closed — time limit exceeded.');
+      this.gameOver('Extraction window closed - time limit exceeded.', { cause: 'time' });
       return;
     }
     this._refreshExitState();

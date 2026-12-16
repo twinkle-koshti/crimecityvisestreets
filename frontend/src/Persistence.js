@@ -1,7 +1,7 @@
 // Persistence layer: FastAPI/SQLite backend with a transparent localStorage
 // fallback so the game keeps working if the backend is temporarily offline.
 
-import { GAME, DEFAULT_SETTINGS, CHARACTERS, CHARACTERS_BY_ID, PRODUCT_VERSION } from './config.js';
+import { API_BASE, DEFAULT_SETTINGS, CHARACTERS, CHARACTERS_BY_ID, PRODUCT_VERSION } from './config.js';
 import { normalizePlayerProfile } from './levels.js';
 
 const KEY_PLAYER = 'shadowHunter.playerKey.v1';
@@ -94,11 +94,9 @@ function finalizeProfile(profile) {
 export class Persistence {
   constructor(overrides = {}) {
     this.storage = overrides.storage || (typeof localStorage !== 'undefined' ? localStorage : null);
-    this.apiBase =
-      overrides.apiBase ||
-      (typeof location !== 'undefined'
-        ? `${location.protocol === 'https:' ? 'https:' : 'http:'}//${location.hostname || '127.0.0.1'}:${GAME.apiPort}`
-        : `http://127.0.0.1:${GAME.apiPort}`);
+    // Production API host comes from VITE_API_BASE_URL (see config.js); local
+    // development falls back to the loopback/LAN backend on port 8000.
+    this.apiBase = overrides.apiBase || API_BASE;
     this.online = false;
     this.status = 'offline';
     this.timeoutMs = overrides.timeoutMs ?? 3500;
@@ -343,6 +341,22 @@ export class Persistence {
       gems_collected: Math.max(0, Math.round(Number(run.gems_collected) || 0)),
       alerts: Math.max(0, Math.round(Number(run.alerts) || 0)),
       rating: run.rating || 'B',
+      // Telemetry (optional server-side; older backends ignore unknown fields).
+      survival_s: Math.round((Number(run.survival_s ?? run.time_s) || 0) * 100) / 100,
+      guard_encounters: Math.max(0, Math.round(Number(run.guard_encounters) || 0)),
+      takedown_attempts: Math.max(0, Math.round(Number(run.takedown_attempts) || 0)),
+      takedown_hits: Math.max(0, Math.round(Number(run.takedown_hits) || 0)),
+      ability_uses: Math.max(0, Math.round(Number(run.ability_uses) || 0)),
+      damage_taken: Math.max(0, Math.round(Number(run.damage_taken) || 0)),
+      deaths: Math.max(0, Math.round(Number(run.deaths) || 0)),
+      objective_type: String(run.objective_type || ''),
+      mission_timed: !!run.mission_timed,
+      applied_difficulty: run.applied_difficulty || 'standard',
+      difficulty_multiplier: Number(run.difficulty_multiplier) || 1,
+      adaptive_applied: !!run.adaptive_applied,
+      failure_cause: String(run.failure_cause || ''),
+      is_tutorial: !!run.is_tutorial,
+      client_version: PRODUCT_VERSION,
     };
     try {
       const body = await this._fetchJson('/api/hunter/run', {
@@ -353,15 +367,81 @@ export class Persistence {
         this.profile = finalizeProfile(body.profile);
         this._setOnline(true);
         this.saveLocal();
-        return { accepted: !!body.accepted, profile: this.profile, offline: false };
+        return {
+          accepted: !!body.accepted,
+          profile: this.profile,
+          offline: false,
+          adaptive: body.adaptive || null,
+        };
       }
     } catch (err) {
       if (err && err.status && err.status < 500) throw err;
       this._setOnline(false);
     }
     const profile = this._applyRunLocal(payload);
-    return { accepted: true, profile, offline: true };
+    return { accepted: true, profile, offline: true, adaptive: null };
   }
+
+  // ---------------------------------------------------------------- AI/ML + analytics
+
+  async fetchAdaptive(levelId, opts = {}) {
+    const params = new URLSearchParams({
+      level_id: String(levelId || 1),
+      objective_type: opts.objectiveType || 'eliminate',
+      mission_timed: opts.missionTimed ? 'true' : 'false',
+    });
+    if (opts.characterId) params.set('character_id', opts.characterId);
+    if (Number.isFinite(Number(opts.missionTier))) params.set('mission_tier', String(opts.missionTier));
+    try {
+      const data = await this._fetchJson(
+        `/api/ml/recommend/${encodeURIComponent(this.playerKey)}?${params.toString()}`,
+      );
+      this._setOnline(true);
+      return data;
+    } catch {
+      this._setOnline(false);
+      return null;
+    }
+  }
+
+  async _fetchOptional(path) {
+    try {
+      return { ok: true, data: await this._fetchJson(path) };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'request failed' };
+    }
+  }
+
+  async fetchAnalytics({ days = 14 } = {}) {
+    const paths = {
+      summary: '/api/analytics/summary',
+      dataset: '/api/analytics/dataset',
+      missions: '/api/analytics/missions?limit=100',
+      trends: `/api/analytics/trends?days=${Math.max(1, Math.min(90, Number(days) || 14))}`,
+      difficulty: '/api/analytics/difficulty',
+      survival: '/api/analytics/survival',
+      abilities: '/api/analytics/abilities',
+      retention: '/api/analytics/retention',
+      segments: '/api/analytics/segments',
+      model: '/api/ml/model',
+    };
+    const keys = Object.keys(paths);
+    const results = await Promise.all(keys.map((key) => this._fetchOptional(paths[key])));
+    const out = { offline: true, fetchedAt: new Date().toISOString() };
+    keys.forEach((key, index) => {
+      const result = results[index];
+      if (result.ok) {
+        out[key] = result.data;
+        out.offline = false;
+      } else {
+        out[key] = null;
+        out[`${key}Error`] = result.error;
+      }
+    });
+    if (!out.offline) this._setOnline(true);
+    return out;
+  }
+
 
   getCharacterConfig(id = this.profile.selected_character) {
     return CHARACTERS_BY_ID[id] || CHARACTERS[0];

@@ -3,7 +3,7 @@
 // manual, in-game HUD with minimap, guide arrow, tutorial card, vehicle /
 // altitude readouts and overlays.
 
-import { CHARACTERS, CHARACTERS_BY_ID, GAME, LEVEL_THEME_CSS, DEFAULT_SETTINGS } from './config.js';
+import { CHARACTERS, CHARACTERS_BY_ID, GAME, LEVEL_THEME_CSS, DEFAULT_SETTINGS, API_BASE } from './config.js';
 import { MISSION_CONFIGS, REGIONS, getLevel, getLevelConfig } from './levels.js';
 import {
   assassinPortraitSVG,
@@ -11,6 +11,7 @@ import {
   iconSVG,
   difficultyPips,
 } from './portraits.js';
+import { adaptiveChipHtml, dataLabHtml, dataLabStatusHtml } from './DataLab.js';
 
 function formatTime(seconds) {
   const s = Math.max(0, Math.floor(seconds));
@@ -80,10 +81,12 @@ export class UI {
               ${iconSVG('play')}<span class="btn-play-text"><b id="play-btn-title">START CONTRACT</b><small id="play-contract-label">Contract 001 · Silent Induction</small></span>
             </button>
             <div class="assigned-chip" id="assigned-chip"></div>
+            <div class="adaptive-chip offline" id="adaptive-chip"></div>
             <div class="menu-actions">
               <button class="btn btn-ghost" id="btn-tutorial">${iconSVG('target')}<span>Tutorial</span></button>
               <button class="btn btn-ghost" id="btn-characters">${iconSVG('enemy')}<span>Operatives</span></button>
               <button class="btn btn-ghost" id="btn-help">${iconSVG('keyboard')}<span>How to Play</span></button>
+              <button class="btn btn-ghost" id="btn-datalab">${iconSVG('chart')}<span>Data Lab</span></button>
               <button class="btn btn-ghost" id="btn-settings">${iconSVG('gear')}<span>Settings</span></button>
             </div>
             <div class="hero-footer">
@@ -201,7 +204,7 @@ export class UI {
               </div>
               <div class="settings-note">
                 <b>Progress &amp; persistence</b>
-                <p>Progress, rewards, unlocks, theme, tutorial progress and settings are saved to the local Crime City backend when available, with an automatic offline fallback in this browser.</p>
+                <p>Progress, rewards, unlocks, theme, tutorial progress and settings are saved to the Crime City backend when available, with an automatic offline fallback in this browser.</p>
               </div>
             </div>
           </div>
@@ -279,6 +282,21 @@ export class UI {
             </div>
           </div>
           <div class="help-foot">Tip: hold Shift only when you need it — running multiplies how quickly guards notice you inside their cones.</div>
+        </div>
+      </section>
+
+      <section id="screen-datalab" class="screen modal-screen hidden" aria-label="Data Lab">
+        <div class="modal-panel glass-panel datalab-panel">
+          <div class="modal-head">
+            <button class="icon-btn" id="btn-datalab-back" aria-label="Back">${iconSVG('back')}</button>
+            <div class="modal-title"><span class="eyebrow">TELEMETRY · MACHINE LEARNING · ANALYTICS</span><h2>Data Lab</h2></div>
+            <div class="datalab-actions">
+              <a class="btn btn-mini" id="datalab-export" href="#" target="_blank" rel="noopener">${iconSVG('arrow')} Export CSV</a>
+              <button class="btn btn-mini" id="btn-datalab-refresh">${iconSVG('restart')} Refresh</button>
+            </div>
+          </div>
+          <div class="datalab-status" id="datalab-status">Loading live backend data…</div>
+          <div id="datalab-content" class="datalab-content"></div>
         </div>
       </section>
 
@@ -482,6 +500,11 @@ export class UI {
       characters: this.root.querySelector('#screen-characters'),
       settings: this.root.querySelector('#screen-settings'),
       help: this.root.querySelector('#screen-help'),
+      datalab: this.root.querySelector('#screen-datalab'),
+      datalabContent: this.root.querySelector('#datalab-content'),
+      datalabStatus: this.root.querySelector('#datalab-status'),
+      datalabExport: this.root.querySelector('#datalab-export'),
+      adaptiveChip: this.root.querySelector('#adaptive-chip'),
       hud: this.root.querySelector('#hud'),
       pause: this.root.querySelector('#overlay-pause'),
       victory: this.root.querySelector('#overlay-victory'),
@@ -554,6 +577,7 @@ export class UI {
     click('#btn-tutorial', () => h.startTutorial?.());
     click('#btn-characters', () => h.openCharacters?.());
     click('#btn-help', () => h.openHelp?.());
+    click('#btn-datalab', () => h.openDataLab?.());
     click('#btn-settings', () => h.openSettings?.());
     click('#btn-replay-tutorial', () => h.replayTutorial?.());
     click('#btn-skip-tutorial', () => h.skipTutorial?.());
@@ -570,6 +594,8 @@ export class UI {
     click('#btn-characters-back', () => { this._sound('back'); h.backFromPanel?.(); });
     click('#btn-settings-back', () => { this._sound('back'); h.backFromPanel?.(); });
     click('#btn-help-back', () => { this._sound('back'); h.backFromPanel?.(); });
+    click('#btn-datalab-back', () => { this._sound('back'); h.backFromPanel?.(); });
+    click('#btn-datalab-refresh', () => h.openDataLab?.());
     click('#btn-hud-pause', () => h.pause?.());
     click('#hud-ability', () => h.useAbility?.());
     click('#btn-resume', () => h.resume?.());
@@ -736,6 +762,7 @@ export class UI {
       characters: this.refs.characters,
       settings: this.refs.settings,
       help: this.refs.help,
+      datalab: this.refs.datalab,
     };
     for (const [key, el] of Object.entries(map)) {
       el.classList.toggle('hidden', key !== name);
@@ -766,7 +793,7 @@ export class UI {
     chip.classList.toggle('online', !!online);
     this.refs.syncLabel.textContent = online ? 'SYNCED' : 'LOCAL';
     chip.title = online
-      ? 'Connected to the local Crime City backend'
+      ? 'Connected to the Crime City backend'
       : 'Backend offline — progress is saved in this browser';
   }
 
@@ -785,6 +812,30 @@ export class UI {
       this.refs.soundToggle.classList.toggle('muted', !sndOn);
       this.refs.soundToggle.setAttribute('aria-pressed', String(sndOn));
     }
+  }
+
+  setAdaptiveRecommendation(view, level = null) {
+    const chip = this.refs.adaptiveChip;
+    if (!chip) return;
+    chip.className = `adaptive-chip ${view?.available ? view.label : 'offline'}`;
+    chip.innerHTML = adaptiveChipHtml(view, level);
+  }
+
+  renderDataLabLoading() {
+    if (this.refs.datalabStatus) this.refs.datalabStatus.textContent = 'Loading live backend data…';
+    if (this.refs.datalabContent) {
+      this.refs.datalabContent.innerHTML = '<div class="dl-empty">Fetching telemetry, model metrics and analytics…</div>';
+    }
+    if (this.refs.datalabExport) this.refs.datalabExport.href = `${API_BASE}/api/analytics/export.csv`;
+  }
+
+  renderDataLab(data) {
+    if (this.refs.datalabStatus) this.refs.datalabStatus.innerHTML = dataLabStatusHtml(data);
+    if (this.refs.datalabExport) {
+      this.refs.datalabExport.href = `${API_BASE}/api/analytics/export.csv`;
+      this.refs.datalabExport.classList.toggle('disabled', data?.offline === true);
+    }
+    if (this.refs.datalabContent) this.refs.datalabContent.innerHTML = dataLabHtml(data);
   }
 
   renderMenu(profile, selectedLevelId, regionIndex = null) {

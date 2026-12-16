@@ -9,6 +9,69 @@ export const GAME = {
   apiPort: 8000,
 };
 
+// ---------------------------------------------------------------------------
+// Deployment endpoints
+//
+// Production builds read VITE_API_BASE_URL at build time (see
+// frontend/.env.production). The API base URL is public information - no
+// secret is stored here.
+//
+// Local development keeps working with no env file: on a loopback/LAN host the
+// backend defaults to <same-host>:8000. If a build has no env value and is
+// served from a public host, API_BASE stays empty (same-origin requests) so no
+// private/incorrect backend host is invented.
+// ---------------------------------------------------------------------------
+export const DEV_API_PORT = 8000;
+const DEV_LOOPBACK_HOST = '127.0.0.1';
+const PRIVATE_HOST_RE =
+  /^(?:localhost|127\.0\.0\.1|\[::1\]|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})$/i;
+
+export function normalizeApiBase(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim().replace(/\/+$/, '');
+  return /^https?:\/\/[^\s/]+/i.test(trimmed) ? trimmed : '';
+}
+
+export function resolveApiBase(envValue, currentLocation = typeof location !== 'undefined' ? location : null) {
+  const fromEnv = normalizeApiBase(envValue);
+  if (fromEnv) return fromEnv;
+  if (!currentLocation) return `http://${DEV_LOOPBACK_HOST}:${DEV_API_PORT}`;
+  const hostname = currentLocation.hostname || '';
+  if (PRIVATE_HOST_RE.test(hostname)) {
+    return `http://${hostname}:${DEV_API_PORT}`;
+  }
+  return '';
+}
+
+export function toWebSocketUrl(
+  apiBase,
+  path = '/ws',
+  currentLocation = typeof location !== 'undefined' ? location : null,
+) {
+  let base = normalizeApiBase(apiBase);
+  if (!base) {
+    // Mirror resolveApiBase: only assume a local backend for dev hosts. Never
+    // guess a WebSocket host for a public deployment.
+    if (!currentLocation) {
+      base = `http://${DEV_LOOPBACK_HOST}:${DEV_API_PORT}`;
+    } else if (PRIVATE_HOST_RE.test(currentLocation.hostname || '')) {
+      base = `http://${currentLocation.hostname}:${DEV_API_PORT}`;
+    } else {
+      return '';
+    }
+  }
+  // http -> ws, https -> wss (TLS is required for wss in production).
+  const wsBase = base.replace(/^http/i, 'ws').replace(/\/+$/, '');
+  const cleanPath = path ? (path.startsWith('/') ? path : `/${path}`) : '';
+  return `${wsBase}${cleanPath}`;
+}
+
+const ENV_API_BASE =
+  typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_API_BASE_URL : '';
+
+export const API_BASE = resolveApiBase(ENV_API_BASE);
+export const WS_URL = toWebSocketUrl(API_BASE);
+
 export const TILE_SIZE = 2.0;
 export const PLAYER_RADIUS = 0.42;
 export const TAKEDOWN_RANGE = 2.45;
