@@ -1,13 +1,13 @@
 {
-  "name": "Superhero Arena 3D",
-  "short_name": "Superhero Arena",
-  "description": "Local Three.js arena brawler with rule-based game AI, a real scikit-learn advisory difficulty model, pandas analytics and friends rooms.",
+  "name": "Crime City: Vice Streets",
+  "short_name": "Crime City",
+  "description": "Original 3D open-world cartoon crime-action game \u2014 outrun the cops, steal rides and rule the neon coast.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "landscape-primary",
-  "background_color": "#0a0d16",
-  "theme_color": "#0a0d16",
+  "orientation": "any",
+  "background_color": "#100a2c",
+  "theme_color": "#140a2e",
   "icons": [
     {
       "src": "/icon-192.png",
@@ -26,11 +26,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "/favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
     }
   ]
 }

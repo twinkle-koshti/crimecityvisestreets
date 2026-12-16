@@ -1,775 +1,416 @@
-# SuperheroArena3D
+# CRIME CITY: VICE STREETS
 
-A browser-based 3D superhero arena game for desktop and mobile browsers, built with Three.js, vanilla JavaScript, Python FastAPI, WebSockets, SQLite, pandas, matplotlib and scikit-learn. The project combines arcade combat and original cartoon superheroes with a six-level story campaign, persistent RPG progression, friends-room multiplayer, a real local ML advisory model, and a data-science analytics dashboard built from stored gameplay records.
+**A 3D top-down open-world cartoon crime-action stealth game.** Slip through the neon-lit streets of **Vice Streets** as one of three original operatives, shadow the police patrols, steal and drive cars across the city, launch from sky pads and glide down under a parachute, eliminate or outwit your targets, and reach extraction before the alarm closes the net.
 
-The game is **100% free and local**: no paid services, cloud AI, LLM calls, API keys, or copyrighted assets are used. Real-time gameplay AI runs in the browser as lightweight rule-based state machines. A separate, clearly labelled **scikit-learn advisory model** recommends an optional next-run difficulty level; it is advisory only and never controls combat or multiplayer.
+Crime City: Vice Streets is an original, fully playable Three.js + FastAPI browser game. All characters, maps, models, textures, icons, audio (synthesized at runtime) and branding in this repository are original and procedurally generated in code — no third-party or copyrighted game assets are used. The game has an original sunset-coast crime-action identity (tropical palette, palm-lined coastal roads, neon signs, beach, harbour, shops, hotels, bridges, parking bays, industrial yards, day/night lighting) — inspired by the *mood* of classic coastal open-world crime games, not a copy of any Rockstar artwork, characters, logos, maps or music.
 
-> **Repository visibility:** Private (`twinkle-koshti/SuperheroArena3D`). The game is not deployed online; it runs locally as described in [Step-by-Step Local Setup](#step-by-step-local-setup). Internet multiplayer requires a publicly reachable backend and is not provided by this local release.
+![Crime City: Vice Streets main menu](docs/screenshots-crime-city/01-main-menu.png)
 
----
-
-## Project Title and Description
-
-**SuperheroArena3D** is a third-person 3D arena game with:
-
-- Three redesigned, original procedurally built cartoon heroes: **Blaze**, **Volt**, and **Nova**, each with a distinct silhouette, costume, emblem, portrait and animation set.
-- A cute floating AI companion, **AEGIS**, with an expressive visor face, blink/heal/cheer reactions and support behaviour.
-- Five game modes: Story, Survival, Boss Battle, Training, and Friends Room / LAN Multiplayer.
-- A six-level story campaign with briefings, decisions, clues, oxygen management, fusion cores, upgrades, and a three-phase final boss.
-- Rule-based enemy AI, boss AI, companion AI, and an adaptive difficulty director.
-- A real **ML advisory module**: synthetic-data training pipeline, saved joblib model, reproducible training script, FastAPI inference endpoints, safe fallback heuristic, and in-app AI/ML documentation.
-- A **Data Science analytics dashboard** computed with pandas/numpy from stored SQLite gameplay records and rendered with matplotlib server-side charts, plus CSV export and honest empty-data handling.
-- **Friends rooms** over WebSockets: 6-character room codes, up to 4 players, host controls, ready checks, match start, kicks, leaving, disconnect grace and reconnect, server-validated room-scoped PvP.
-- RPG progression with XP, levels, achievements, permanent upgrades, first-clear rewards, and replay rewards persisted in SQLite.
-- Original brand emblem and icon set (`favicon.ico`, `favicon.svg`, PNG icons, web manifest) used in the browser tab, loading screen, menu, README and mobile metadata.
-- A responsive fixed-viewport interface with a paged rulebook, AI guide, AI Lab, progress dashboard, settings and room panel.
+> **Scope note (this phase):** the game ships **without any AI/ML or Data Science features** — no ML models, player prediction/clustering, adaptive-difficulty ML, dashboards, datasets, ML APIs or extra Python services. Backend analytics/ML modules from the previous project are inert and unreferenced (see *Known limitations*). Progression is a normal SQLite-backed profile API, kept separate so future analytics can be added without rewriting gameplay.
 
 ---
 
-## Main Objective
+## 0. What this update delivers (usability first)
 
-The main objective is to battle through the arena, complete mission objectives, and progress through the six-level story campaign to defeat **NEXUS-9**. Players earn XP, unlock story levels and achievements, and fuse enemy cores into permanent upgrades while surviving increasingly capable enemies.
-
-Outside Story mode, players can:
-
-- Hold out against escalating waves in **Survival**.
-- Duel NEXUS-9 directly in **Boss Battle**.
-- Practice controls against harmless dummies in **Training**.
-- Create or join a 6-character **Friends Room** over the local backend, or use the classic **free brawl** without a room.
-
----
-
-## Screenshots
-
-All screenshots below are real captures from the running application at `http://127.0.0.1:5173` with the FastAPI backend on port `8000`, stored in [`docs/screenshots/`](docs/screenshots/).
-
-### Current Act 4 Visuals
-
-![Current main menu at 1920 by 1080 with brand emblem, original title, three original cartoon hero portraits and five utility buttons](docs/screenshots/01-main-menu.jpg)
-
-![Menu branding and original hero cards for Blaze, Volt and Nova](docs/screenshots/12-menu-branding-heroes.jpg)
-
-![Training gameplay with Volt and the floating AEGIS companion](docs/screenshots/13-training-volt-aegis.jpg)
-
-![Front view of Nova with cosmic hood, crescent emblem and cape next to the AEGIS companion](docs/screenshots/19-nova-aegis-front.jpg)
-
-### Friends Room Multiplayer
-
-![Friends room lobby showing a 6-character room code, host and second player, ready badges and host controls](docs/screenshots/14-friends-room-lobby.jpg)
-
-### ML Advisory Model and AI/ML Laboratory
-
-![Training run results screen showing the ML advisory card with source, recommended difficulty, confidence and advisory-only note](docs/screenshots/15-results-ml-advisory.jpg)
-
-![AI/ML Laboratory showing the Machine Learning Pipeline section with synthetic dataset label, model badges and pipeline facts](docs/screenshots/16-ai-lab-ml-pipeline.jpg)
-
-### Data Science Analytics Dashboard
-
-![AI Lab analytics dashboard showing record counts, coverage and KPI cards computed from stored SQLite runs and matches](docs/screenshots/17-analytics-dashboard.jpg)
-
-![AI Lab analytics charts rendered with matplotlib, including difficulty distribution and kills versus deaths by mode](docs/screenshots/18-analytics-charts.jpg)
-
-### Responsive Layout
-
-![Mobile portrait menu at 390 by 844 with all controls visible and hero portraits](docs/screenshots/20-mobile-menu-act4.png)
-
-![Compact mobile portrait menu at 360 by 640 with no horizontal overflow](docs/screenshots/21-mobile-menu-360.png)
-
-Earlier campaign screenshots from the previous portfolio release are retained in `docs/screenshots/` (`03`–`09` and `11`) for release history; screens `06`–`08` were captured before the Act 4 character redesign. Current visuals are represented by `01`, `10`, `12`–`21`.
+- **Official branding — Crime City: Vice Streets.** Every user-visible surface (menu, logo, browser tab title, favicon, settings, loading, mission board, pause, victory, game over, toasts, README) uses the official name. The old *SuperheroArena3D / Neon Shores / Shadow Hunter* labels are gone from the UI; internal folder names are unchanged. A custom original icon (cartoon thief being chased by a police officer through a sunset neon coastal city) ships as favicon (`.ico`, `.svg`, 32/48 px), PWA icons (192/512/1024), `apple-touch-icon.png` and `manifest.webmanifest`.
+- **Visible guards — fixed at the root cause.** Guard rigs previously produced `NaN` transforms (missing `lean`/`crouch` animation defaults), which made guards invisible. All **7 guard classes** now render as distinct cartoon humans in every district, day and night: Police Guard, Heavy Guard, Fast Scout, Tactical Guard, Sniper, Elite Guard and the boss **Boss Guard** (see §4).
+- **First-time tutorial (5 steps + completion screen).** New players automatically get a guided crash course: move → find guards & stealth takedown → exit the mission area through the glowing gate → steal & drive a vehicle → Sky Launch + parachute. It is skippable (SKIP TUTORIAL), replayable from Settings and from the completion screen, saves `settings.tutorialCompleted`, and never interferes with mission unlocking.
+- **Clear mission exits & city navigation.** Every arena has carved gate openings with glowing **EXIT TO VICE STREETS** markers, a HUD guide arrow with live distance, and minimap markers. From the city you can re-enter via **E — ENTER MISSION**. City markers show mission gates, vehicles, launch pads, safe house, garage and objectives.
+- **Functional car theft & driving.** Walk up to any parked vehicle → **E — STEAL VEHICLE** (touch: INTERACT) → drive with full controls, follow camera, speed + vehicle-health HUD, engine audio and collisions → **F / EXIT** to get out safely. No static undrivable cars.
+- **Understandable parachute.** Pink **SKY LAUNCH** platforms with floating parachute beacons: step on the pad → launch → wait until airborne → **J / CHUTE** to deploy → steer → land safely. HUD shows altitude and deployment state; the camera follows your altitude so you never lose sight of the character.
+- **Readable minimap + contextual prompts.** A live minimap (player, visible enemies, objective, exit, gates, vehicles, launch pads, landmarks) with a toggleable legend, plus prompts that only appear for actions actually available right now. On touch devices prompts and tutorial text use the touch button names (INTERACT / TAKEDOWN / CHUTE / GAS…) instead of keyboard keys.
 
 ---
 
-## Key Features
+## 1. Gameplay overview & rules
 
-- **Procedural arena:** neon city arena with glowing lanes, walls, platforms, towers, pylons, floating orbs, gradient sky, stars and shadows.
-- **Redesigned original heroes:** Blaze (flame quiff, ember scarf, flame chest emblem), Volt (storm spikes, pushed-up goggles, lightning emblem), Nova (cosmic hood, crescent crest, constellation cape). All have expressive faces with blinking, brow and mouth changes, and idle/walk/run/jump/attack/shoot/special/hurt/death animations.
-- **AEGIS companion:** cream-and-blue hovering helper bot with glowing visor eyes, smile arc, blush cheeks, forehead gem, antenna, hover wings, thruster and orbit ring. It follows the player, fires support bolts, heals at low health, has its own health state, can be knocked down and rebooted, and can be disabled in the menu.
-- **Combat:** melee punch arc, energy bolt projectile with soft auto-aim, shockwave nova special, cooldowns, hit effects, screen shake and damage feedback.
-- **Enemy roster:** soldiers, brutes, stalkers, snipers, training dummies, and story-specific Ember, Arc and Void variants.
-- **Three-phase boss:** NEXUS-9 with slam, bolt volley, charge, nova and summon attacks, plus phase transitions and a defeat sequence.
-- **Mission system:** eliminate, survive, protect, training, boss, decision, clues, core collection and fusion missions with HUD objective tracking.
-- **Adaptive difficulty director:** samples run statistics and adjusts one bounded difficulty scalar; disabled in Training and Multiplayer.
-- **Story campaign:** six levels with briefings, branching decisions, clue eras, oxygen, fusion cores, upgrades and boss phases.
-- **RPG progression:** XP, levels, first-clear rewards, replay rewards, achievements, permanent upgrades, mission history and difficulty statistics.
-- **Friends rooms:** 6-character codes (unambiguous alphabet), up to 4 players, host-only start/reset/kick, ready/unready gating, room-scoped broadcast and room-scoped PvP, 20-second reconnect grace, server-side code/name/capacity validation, periodic cleanup and empty-room closure. Classic global free-brawl remains available.
-- **Real ML advisory model:** scikit-learn logistic regression pipeline trained on a clearly labelled synthetic dataset, saved locally with joblib, served through FastAPI with fallback heuristic and exposed in the results screen and AI Lab.
-- **Data Science analytics:** KPI summary, coverage notes, CSV export and six matplotlib charts computed from SQLite gameplay rows; legacy missing fields render as `—` / placeholders instead of fabricated values.
-- **AI/ML documentation:** dedicated in-app AI Lab screen with three sections (ML pipeline, analytics dashboard, rule-based game AI vs ML) plus a Rulebook section explaining the ML pipeline and honesty boundaries.
-- **Branding:** original emblem used for favicon.ico, favicon.svg, 32px icon, Apple touch icon, 192px/512px icons, web manifest, loading overlay, menu title and README.
-- **Rulebook:** beginner-friendly paged manual with category tabs, Previous/Next controls and Back to Menu.
-- **Settings:** local look sensitivity, screen shake and auto-follow camera preferences stored in `localStorage`.
-- **Responsive UI:** fixed-viewport layout using `100dvh`, CSS Grid/Flexbox, safe-area insets, internal panel scrolling, virtual joystick and touch action buttons.
+1. First launch starts the **tutorial** (skippable). Afterwards pick a **district tab** and an unlocked **contract** (100 contracts across 10 districts) plus an unlocked **operative** from the main menu.
+2. Spawn at `S`. Every guard patrols, watches its **vision cone** and reacts to what it can actually see (line-of-sight is blocked by walls and crates).
+3. Complete the contract's **objective** using silent takedowns within range (Space or click when the prompt appears):
+   - **Eliminate all** operatives — 24 contracts.
+   - **Eliminate marked targets** (gold diamond marker over the guard, gold HUD pip) — 33 contracts, 10 of them **boss** contracts.
+   - **Reach extraction** — 13 contracts where the exit is open from the start.
+   - **Recover intel caches** (`I` violet caches) — 18 contracts; the required count equals the caches on the map.
+   - **Survive** a hold timer (45–90s) — 12 contracts; extraction opens when the timer ends.
+4. Contract **modifiers:** **Timed** contracts (29) show a countdown and fail when it expires; **Silent Run** contracts (9) fail immediately if any guard detects you.
+5. Guards that see you fill a detection meter: **suspicious → alert → chase → search**, raising the alarm and calling nearby guards. If they catch you they attack in telegraphed strikes; when your health reaches 0 the mission fails.
+6. Optional: collect **Gold Coins (+10)** and **Vice Gems (+25)** scattered around the map and use **shadow pools** (`H` tiles) to hide.
+7. When the objective is met the **extraction point** (`E` tile) unlocks. Reach it to complete the mission. You can also leave through any city gate at any time to explore Vice Streets, steal cars and use launch pads, then re-enter the mission.
+8. Mission result: **rating (S/A/B)**, mission time vs. par, takedowns, loot and the newly unlocked next contract. Sequential progression unlocks contract *N+1* after completing contract *N* (up to 100).
+9. Coins unlock new operatives in the roster; Vice Gems are a prestige currency tracked in the profile.
 
----
+**Failure conditions:** caught/defeated (HP 0), a Silent Run alarm, or running out of time on a Timed contract. The Game Over screen states the exact failure cause and offers *Restart Contract* and *Main Menu*.
 
-## Game Modes and Rules
-
-| Mode | Duration | Objective | Winning / Losing Conditions | AI / Companion | Rewards |
-| --- | --- | --- | --- | --- | --- |
-| **Story** | Mission-based | Complete each level's mission chain, decisions, clues, oxygen, cores and boss encounters | Clear the level objective to win; dying with no respawn or failing a level rule loses | Adaptive Director on; AEGIS available | Mission XP, clear bonus, optional bonus, first-clear unlock, achievements |
-| **Survival** | 240 seconds | Survive escalating waves of Voidbots | Survive until the timer ends to win; running out of lives loses | Adaptive Director on; AEGIS available | Kill XP, survival completion bonus, achievements |
-| **Boss Battle** | Open duel | Defeat NEXUS-9 through all three combat phases | Boss HP reaches zero; hero defeat loses | Adaptive Director on; AEGIS available | Boss XP and boss-win tracking |
-| **Training** | 180 seconds | Practice movement, attacks and combos on harmless respawning dummies | Free practice session; timer end completes the session | No adaptive director; AEGIS available | Training session XP after 15+ seconds |
-| **Multiplayer** | 180 seconds | Friends room PvP or classic free brawl over the local backend | Server-validated PvP hits and knockouts update score; no campaign rewards | Companion, missions and Director disabled | PvP score and match history |
-
-### Using the Main Menu
-
-1. Enter a **Callsign**.
-2. Choose a **Game Mode**.
-3. Toggle the **AI COMPANION "AEGIS"** on or off.
-4. Choose a hero and, in Story mode, choose an unlocked **Story Level**.
-5. Select **ENTER ARENA**.
-6. Read the briefing and select **DEPLOY** to begin gameplay.
-
-The utility buttons **RULES**, **AI GUIDE**, **AI LAB**, **PROGRESS** and **SETTINGS** open dedicated screens without page scrolling.
-
-### Friends Room Flow
-
-1. Open **Multiplayer** mode.
-2. Host selects **CREATE ROOM**; a 6-character code is shown.
-3. Other players enter the code and select **JOIN ROOM** (up to 4 players total).
-4. Every connected player toggles **READY**; the host can only start when all connected players are ready.
-5. Host selects **START MATCH**. All clients enter the 180-second room PvP match with separate spawn points.
-6. The host can **RESET READY**, return the room to lobby during a match (via the pause menu's restart control), or **KICK** a player. Any player can **LEAVE ROOM**.
-7. If a player disconnects, their slot is held for **20 seconds**; the browser client auto-reconnects with the saved room token and restores the session/host role. Expired slots are cleaned up, and empty rooms are removed automatically.
-8. Classic free brawl is still available by leaving the room panel empty and selecting **ENTER ARENA**.
+**Guaranteed fair starts:** the generator validates every guard waypoint and every A* patrol segment against the spawn point; unit tests re-verify across all 100 contracts that no patrol path enters the spawn's vision radius.
 
 ---
 
-## Six-Level Campaign Overview
+## 2. Controls
 
-| Level | Name | Core Mechanics | Clear Reward | Optional Bonus |
-| --- | --- | --- | --- | --- |
-| **1** | Training Grounds | Learn movement, camera, punch, bolt and nova on respawning harmless dummies | 60 XP | 30 XP |
-| **2** | City Rescue | Clear raiders, make a branching relay/raider decision, protect the rescue beacon for 30 seconds | 80 XP | 40 XP |
-| **3** | Abandoned Laboratory | Explore four time eras, collect two clues per era (8 total), read the clue log, solve the theory prompt | 100 XP | 50 XP |
-| **4** | Space Station | Manage oxygen while eliminating guards; choose vent or seal bulkhead; survive until docking | 100 XP | 50 XP |
-| **5** | Enemy Fusion Lab | Collect Ember, Arc and Void cores and fuse matching pairs into permanent upgrades; destroy remaining variants | 120 XP | 60 XP |
-| **6** | NEXUS-9 Final Boss | Break outer guards and defeat NEXUS-9 across three combat phases | 200 XP | 80 XP |
+### Desktop
 
-### Story Progression Rules
-
-- First clear of a story level awards the full run XP, the clear bonus, unlocks the next level, and records a permanent clear.
-- Replaying a cleared level applies **50% run XP** and does not grant first-clear or unlock bonuses.
-- Refining an already owned fusion recipe awards an intentional **+40 XP**.
-- Achievements and story level clears are idempotent: repeated submissions do not duplicate unlocks.
-- Progress is stored locally in `localStorage` and synchronized to SQLite under a stable browser player key.
-
----
-
-## Hero Descriptions
-
-| Hero | Identity | Look and Animation Notes | Shared Stats and Abilities |
-| --- | --- | --- | --- |
-| **Blaze** | Flame Striker | Orange/red suit, swept flame quiff with ember cones, heated ember scarf with trailing tails, flame/fire-bolt chest emblem | 100 HP, walk 4.2, run 7.4, jump 8.4; Punch 14 damage / 0.45 s cooldown, Bolt 16 damage / 0.9 s cooldown, Nova 26 damage in 5.5 radius / 9 s cooldown |
-| **Volt** | Storm Scout | Electric blue suit, live-wire hair spikes, pushed-up storm goggles, lightning-bolt chest emblem, lightning ear clips | Same combat statistics and abilities; visual palette and model identity change only |
-| **Nova** | Cosmic Guardian | Purple suit, cosmic hood with rim and glowing crescent crest, constellation cape with star specks, crescent chest emblem | Same combat statistics and abilities; visual palette and model identity change only |
-
-All three heroes are original procedural models built from Three.js primitives; no copyrighted assets or characters are used. Each hero has an original SVG portrait for the menu selection cards. The shared model supports damped idle breathing, locomotion blending, jumping, attack/shoot/special/hurt/dead poses, blinking, facial expressions and secondary cape/scarf motion.
-
-### AEGIS Companion Redesign
-
-AEGIS is an original cute floating helper bot: a rounded cream orb body, dark visor screen, large glowing cyan eyes with white highlights, glowing smile arc, rosy cheeks, forehead gem badge, antenna with a glowing bulb, stubby hover wings with accent fins, underside thruster and an orbit ring with glowing sparks. It blinks, squints happily when healing, cheers when firing, and shows a powered-down expression while rebooting.
-
----
-
-## PC and Mobile Controls
-
-| Action | PC | Mobile |
-| --- | --- | --- |
-| Move | `W` `A` `S` `D` or arrow keys | Left virtual joystick |
-| Run | Hold `Shift` | Push joystick fully |
-| Jump | `Space` | `JUMP` button |
-| Punch | Left mouse button after pointer lock | `PUNCH` button |
-| Energy Bolt | Right mouse button or `Q` | `BOLT` button |
-| Shockwave Nova | `F` | `NOVA` button |
-| Look | Mouse after clicking the arena | Drag on the arena |
-| Pause | `Esc` | Keyboard pause shortcut if available |
-
-Touch controls are enabled on coarse-pointer devices via `window.matchMedia('(pointer: coarse)')`.
-
----
-
-## Gameplay AI vs. Machine Learning (Important Distinction)
-
-All real-time gameplay AI is **local, deterministic rule-based code** running in the browser. It is **not** a trained machine learning model, **not** ChatGPT, and **not** connected to any paid cloud AI service. No LLM requests occur in the real-time combat loop.
-
-The Act 4 ML module is a separate, **offline-trained scikit-learn model used only for post-run difficulty advice**. It does not drive enemies, bosses, damage, hit detection, spawning, matchmaking or room state, and it never changes stored stats or multiplayer decisions.
-
-### Voidbot AI
-
-Voidbots use a lightweight finite state machine: patrol, detect, chase or strafe, attack windup, attack and recover. Personalities change behaviour weights:
-
-- **Voidbot (soldier):** balanced melee unit.
-- **Void Brute (bruiser):** higher health and damage, slower movement.
-- **Void Stalker (striker):** faster, lower health, more likely to dodge and retreat.
-- **Void Seer (sniper):** keeps distance, fires ranged bolts, has aim error.
-- **Training Dummy:** harmless stationary target.
-- **Ember / Arc / Void variants:** story Level 5 specialists that drop fusion cores.
-
-Additional rules include low-health retreat, sidestep dodges and group attack tokens that limit how many melee/ranged bots commit at once.
-
-### NEXUS-9 Boss AI
-
-NEXUS-9 has 620 HP and three phases separated at 66% and 33% HP. Its attack set includes **Slam**, **Bolt Volley** (three-projectile spread), **Charge** (fast linear rush), **Nova** (large-radius burst) and **Summon** (adds minions). The boss tracks the player's local melee/ranged style ratio and adapts attack selection, dodges and counters. Phase transitions stagger the boss and introduce additional pressure.
-
-### AEGIS Companion AI
-
-AEGIS follows the player, avoids obstacles, engages nearby enemies with support bolts, and heals the player at low health. It has its own health state, can be knocked down, and reboots after a delay. It can be disabled in the main menu.
-
-### Adaptive Difficulty Director
-
-The Director samples health, kill rate, deaths and damage taken every 8 seconds. It moves a single difficulty scalar within **0.85–1.35**, changing by at most **0.02 per second**, and uses that scalar to adjust enemy health, damage, speed and spawn interval gradually. It is disabled in Training and Multiplayer.
-
----
-
-## Machine Learning Pipeline
-
-The ML module lives in `backend/app/ml/` with training scripts in `backend/ml/` and local artifacts in `backend/ml/artifacts/`.
-
-### Dataset Honesty
-
-- **Dataset label:** `SYNTHETIC_GENERATED_DATASET_NOT_REAL_PLAYER_DATA`
-- **Generated rows:** 1200 rows using `numpy.random.default_rng(seed=42)`.
-- **Reproducible:** fixed seed, deterministic generator script (`backend/ml/generate_data.py`), saved CSV with `data_origin` and `is_synthetic` columns.
-- **No real player records** are used for training or evaluation in this release. Each synthetic row samples a latent player skill value and derives noisy gameplay features, then assigns an advisory label from fixed thresholds: `easy < 0.2`, `standard < 0.38`, `hard otherwise`.
-- Metrics below are measured on a held-out split of **synthetic data** and are not a claim about real player populations.
-
-### Features
-
-| Feature | Meaning |
+| Action | Keys / input |
 | --- | --- |
-| `player_level` | Player level |
-| `kills` | Kills per run |
-| `deaths` | Deaths per run |
-| `accuracy` | Bolt accuracy (0–1) |
-| `avg_survival_s` | Average survival time in seconds |
-| `mission_completion_rate` | Mission completion rate (0–1) |
-| `damage_received` | Damage received per run |
-| `ability_usage_per_min` | Ability uses per minute |
+| Move | `W A S D` or Arrow keys (screen-relative) |
+| Run (faster, easier to notice) | Hold `Shift` |
+| Takedown / Strike | `Space` or left click when the prompt appears near a guard |
+| Signature ability | `Q` |
+| Jump / deploy parachute | `J` |
+| Interact — steal vehicle, exit area, enter mission, garage, safe house, Sky Launch pad | `E` (or `F`) |
+| Exit vehicle | `F` (or `E`) |
+| Driving | `W/S` accelerate / brake-reverse, `A/D` steer, `Shift` turbo |
+| Parachute steering | `W A S D` while descending |
+| Theme quick toggle | Sun/Moon button in the top bar (or Settings → Theme) |
+| Pause / Resume | `Esc` or `P` |
 
-Features are validated, sanitised and clamped to documented bounds before inference.
+### Mobile / touch
 
-### Training and Model Selection
+- Drag the **MOVE** virtual stick to move; push it to the edge to run.
+- **TAKEDOWN** near a guard (silent execution if unaware, strike if aware).
+- **ABILITY** (label shows the operative's power: DASH / VEIL / STEP).
+- **JUMP** jumps; while airborne the button becomes **CHUTE** to deploy the parachute.
+- **INTERACT** steals vehicles, exits/enters the mission area, uses garages, safe houses and launch pads — its label changes to STEAL / EXIT / ENTER / LAUNCH / HEAL / GARAGE for the action actually available.
+- While driving, dedicated pedals appear: **GAS**, **BRAKE**, **◀ ▶** steer, **TURBO**, **EXIT**.
+- Prompts and tutorial instructions automatically use these touch button names on touch devices.
 
-- Split: stratified train/test split, 80/20, `random_state=42` — **960 train / 240 test** rows.
-- Candidates compared with 5-fold cross-validation:
-  - Logistic regression: CV accuracy **0.9135 ± 0.0303**, macro F1 **0.9138 ± 0.0303**
-  - Random forest: CV accuracy **0.8823 ± 0.0301**, macro F1 **0.8830 ± 0.0297**
-- Selected model: **logistic regression** pipeline (`v1.0.0`) saved with joblib.
-- Held-out test metrics: accuracy **0.90**, balanced accuracy **0.8996**, macro F1 **0.9002**, macro precision **0.9039**, macro recall **0.8996**.
-- Per-class F1: easy **0.9341**, hard **0.9128**, standard **0.8537**.
-- Confusion matrix (labels easy, hard, standard): `[[78, 0, 3], [0, 68, 11], [8, 2, 70]]`.
-- Interpretability: standardized coefficients are saved and displayed in the AI Lab.
-- Artifacts are saved locally: `difficulty_model.joblib`, `training_data.csv`, `model_metadata.json`, `evaluation_metrics.json`.
+---
 
-### Advisory Labels and Safety
+## 3. Tutorial (first launch)
 
-| Advisory label | Difficulty scalar | Meaning |
+Auto-starts for new profiles; replay any time from **Settings → Replay Tutorial**, the menu **Tutorial** button, or the completion screen.
+
+| Step | What you learn | Guidance shown |
 | --- | --- | --- |
-| `easy` | ×0.85 | Relaxed enemies for new or recovering players |
-| `standard` | ×1.00 | Balanced default adaptive baseline |
-| `hard` | ×1.15 | Tougher, faster enemies for confident players |
+| 1 · Move around | WASD / MOVE stick | Golden marker + guide arrow + distance |
+| 2 · Guards & stealth takedown | Vision cones, sneak behind, Space / TAKEDOWN | Target beacon over the nearest guard |
+| 3 · Exit the mission area | Glowing gate, guide arrow, minimap | `FOLLOW THE ARROW — EXIT TO VICE STREETS`, `E — EXIT AREA` |
+| 4 · Steal & drive a vehicle | `E — STEAL VEHICLE`, driving controls | Car beacon + minimap car icon, driving HUD |
+| 5 · Sky Launch & parachute | Pad → launch → airborne → `J`/CHUTE → steer → land | Pink SKY LAUNCH beacon, altitude HUD, deploy prompt |
 
-- `advisory_only: true`, `controls_realtime_combat: false`, `controls_multiplayer: false`.
-- The model only returns a suggestion for the **next run**. It is displayed on the results screen and in the AI Lab; it does not override the in-game Director, enemy logic, PvP validation or stored progression.
-- **Safe fallback:** if the joblib artifact is missing or corrupt, inference returns `source: "fallback_heuristic"` with `fallback: true`, `fallback_reason`, and a documented rule-based heuristic suggestion instead of crashing.
-
-### Inference Integration
-
-- `POST /api/runs` stores the run and attaches an advisory `ml_recommendation` to the response; the results screen renders it as an `ML MODEL` card or a fallback card.
-- `GET /api/ml/info` returns model status, metadata, metrics, features and honesty notes.
-- `POST /api/ml/predict` accepts any subset of the 8 features (missing values are sanitised/clamped) and returns label, scalar, class probabilities, confidence, source and advisory flags.
-- `GET /api/ml/recommend/{player_key}` aggregates stored run history into feature values and returns an advisory recommendation.
-- Reproducible training command:
-
-  ```bat
-  cd backend
-  .venv\Scripts\python.exe ml\train_model.py
-  ```
-
-  Optional flags: `--rows 1200 --seed 42 --output-dir path\to\artifacts`.
-
-### In-App Documentation
-
-The **AI LAB** screen (menu utility bar) contains three sections:
-
-1. **Machine Learning Pipeline** — dataset honesty label, model/dataset facts, features, test metrics, candidate CV comparison, confusion matrix, per-class report, coefficients, API usage, and a live recommendation tester.
-2. **Data Science Analytics Dashboard** — KPIs, record counts, coverage notes, CSV export and six charts.
-3. **Rule-Based Game AI vs Machine Learning** — clear separation between real-time rule-based gameplay AI and the offline advisory ML model.
-
-The Rulebook also includes a **Machine Learning Advisory Model** section and updated AI guide honesty notes.
+The completion screen offers **Continue to Mission 1**, **Replay Tutorial** and **Main Menu**. **SKIP TUTORIAL** is always visible on the tutorial card; skipping marks the tutorial complete and starts Mission 1 without touching mission unlocks. Completion is saved to the profile (`settings.tutorialCompleted`, local + backend).
 
 ---
 
-## Data Science Analytics Dashboard
+## 4. Guards — 7 visible classes (finite state machine)
 
-Analytics code lives in `backend/app/analytics.py`; the frontend renders the summary in `frontend/src/ui/AILab.js`.
+Each guard is an original 3D cartoon human with its own patrol route, palette, silhouette and stats. Guards navigate with **A\* pathfinding** on the tile grid (diagonal moves, no corner cutting, string-pull smoothing) plus collision-aware steering.
 
-- **Data source:** local SQLite database `backend/data/arena.db`, using `difficulty_stats`, `matches` and `players` tables joined as DataFrames with pandas and transformed with numpy.
-- **KPI computation:** stored runs, unique players, total matches, average kills/deaths per run, K/D ratio, average bolt accuracy, average survival estimate, average difficulty, average/highest match score, mission completion rate, win rate, level failure rate, ability usage per run/minute and per-player performance summaries.
-- **Coverage honesty:** legacy rows with `stats_version = 0` lack newer fields. The dashboard reports `enriched_rows` vs `legacy_rows` and displays `—` / "null when total deaths = 0" or "0 enriched rows" instead of inventing values. The current local database contains legacy rows only, so enriched-only KPIs intentionally show placeholders.
-- **Charts (rendered server-side with matplotlib):** `difficulty_distribution`, `kill_death_by_mode`, `mission_completion`, `survival_duration`, `ability_usage`, `player_performance`. Charts use a consistent dark theme and show explicit "No ... data yet" placeholders when their source slice is empty.
-- **Endpoints:** `GET /api/analytics/summary`, `GET /api/analytics/csv`, `GET /api/analytics/chart/{name}.png`.
-- **Empty-dataset handling:** if tables are empty, the summary returns `None`/empty placeholders and the UI shows honest empty states; unit tests cover this.
-- **CSV export:** exports raw `difficulty_stats` rows with joined player names; missing legacy fields remain blank.
+| Guard | Role | Patrol / chase speed | Vision | FOV | Notes |
+| --- | --- | --- | --- | --- | --- |
+| **Police Guard** (sentry) | Standard patrol | 2.15 / 3.20 | 10.5 | 64° | Blue uniform, baseline enemy. |
+| **Heavy Guard** (warden) | Heavy bruiser | 1.65 / 2.65 | 11.5 | 58° | Bulky orange armour, slow, hardest hitter. |
+| **Fast Scout** (scout) | Fast skirmisher | 2.55 / 3.75 | 10.0 | 72° | Green kit, wide fast cone, reacts fastest. |
+| **Tactical Guard** | Balanced tactical | 2.05 / 3.35 | 10.8 | 68° | Teal tactical gear, mid-tier all-rounder. |
+| **Sniper** | Long-range watcher | 1.90 / 2.80 | 14.0 | 42° | Dark hooded kit, longest sight, narrow cone. |
+| **Elite Guard** | Veteran | 2.35 / 3.65 | 11.8 | 68° | Black/gold coat, fast and tanky. |
+| **Boss Guard** (boss warden) | Contract boss | heavy stats | — | — | Larger rig, enrage at ≤50% HP, resists the first stealth takedown (−50% max HP instead of a kill). |
+
+### Guard FSM states
+
+| State | Behaviour |
+| --- | --- |
+| `PATROL` | Walks its waypoint loop, waits and looks around, moving its vision cone. |
+| `DETECT` | Player visible in cone/range: awareness rises (faster if you run); decays when sight is lost. |
+| `ALERT` | Awareness full: faces the player, raises the alarm; nearby idle guards within 7.5 m are sent to SEARCH. |
+| `CHASE` | Pursues along A* paths; telegraphed melee attack when close (wind-up → strike → cooldown). |
+| `SEARCH` | Investigates the last known position, then returns to patrol. |
+| `RETURN` | Walks back to its patrol route. |
+
+Extra rules: close-range FOV widening, per-contract `visionScale` (0.92–1.11), at most 2 simultaneous attackers, `loseSightTime` before giving up a chase, reinforcements from district tier 4+ (excluded from objective counts), cover/flank heuristics for aware guards, and boss **enrage** (faster chase, shorter wind-up, red effects, shake, toast).
+
+**Why guards were invisible before:** the shared human animation rig accumulated `lean`/`crouch` offsets with `+=`, but guard part definitions lacked those fields — the first frame produced `NaN` rotations/positions and the whole guard mesh vanished. Guards now initialize finite `lean: 0, crouch: 0` defaults and every guard animation branch drives them explicitly. Verified visible at runtime for all 7 classes in day (facility), sunset (luxury) and night (fortress) districts.
 
 ---
 
-## Friends Multiplayer Architecture
+## 5. Operatives (unlockable characters)
 
-- **Code:** `backend/app/rooms.py` manages room membership, host rules, ready flags, reconnect grace data, validation and cleanup scheduling; `backend/app/main.py` owns WebSocket I/O and broadcasting.
-- **Capacity and codes:** 6-character codes from an unambiguous alphabet (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`), maximum 4 players per room, maximum 500 rooms.
-- **Host controls:** create, kick player, reset ready, start match only when every connected player is ready; host transfer on host disconnect/expiry.
-- **Reconnect:** clients keep `{code, token}` in per-tab `sessionStorage` (`arena.room.v1`) and auto-send `reconnect_room` after WebSocket reconnect; the server holds disconnected slots for 20 seconds with a 2-second cleanup loop.
-- **Room-scoped play:** room messages (`state`, `attack`, `pvphit`) are only broadcast inside the same room; match start sends each member a spawn point; PvP cooldown/range/damage/score validation remains server-side.
-- **Legacy compatibility:** clients not in a room continue to use the original global free-brawl WebSocket flow.
-- **LAN vs Internet honesty:** the backend binds `0.0.0.0:8000`, so devices on the same local network can reach `http://<PC-local-IP>:8000` (and `ws://<PC-local-IP>:8000/ws`) if the firewall allows it. This release has **not** been deployed to the internet and provides no paid matchmaking; playing over the internet would require running the backend on a publicly reachable host with proper TLS (`wss`) and configuration.
+All three have original procedural 3D models, palettes, portrait art and distinct abilities. Selecting a character swaps the in-game model, stats, HP and ability.
+
+| Operative | Title | Cost | HP | Walk / Run | Ability |
+| --- | --- | --- | --- | --- | --- |
+| **Kestrel** | The Quiet Blade · Balanced Infiltrator | Free (default) | 100 | 4.6 / 6.2 | **Phantom Dash** (`Q`) — 5.2 m dash, brief invulnerability (7s cooldown) |
+| **Vesper** | The Crimson Veil · Stealth Specialist | 60 coins | 100 | 4.4 / 5.9 | **Shadow Veil** — hidden from guards for 5s (15s cooldown) |
+| **Mistral** | The Gale Wraith · Swift Phantom | 140 coins | 90 | 5.0 / 6.7 | **Gale Step** — +55% speed for 3.6s (11s cooldown) |
+
+Loot economy: a full clear of all 100 contracts yields **4,500 coins + 7,000 Vice Gems**; unlocking both paid operatives costs **200 coins**. Unlock attempts without enough coins are rejected with an explicit message.
 
 ---
 
-## Technology Stack
+## 6. Levels / contracts — 100 missions from a reusable system
+
+100 genuinely different, playable contracts are produced by a **reusable, data-driven level system** instead of 100 hand-authored map files. Progression is sequential: completing contract *N* unlocks contract *N+1* (1 → 100). The tutorial never changes this unlocking.
+
+**How it works (`frontend/src/levels.js`):**
+
+- **`REGION_DEFS`** declares 10 districts, each with a theme, obstacle layout style, wall density, lore/tip and **10 mission blueprints** (unique name, objective, modifiers).
+- **`MISSION_CONFIGS`** is a flat list of 100 lightweight metadata objects computed deterministically at import: codename `CONTRACT 001`–`100`, district, difficulty (1–5), guard count, loot, par time, optional `timeLimit` (Timed) or `maxAlerts: 0` (Silent Run), briefing and tip.
+- **`getLevel(id)`** lazily generates a mission on first use with a seeded PRNG (mulberry32 + FNV-1a) and caches it in a `Map`; regeneration is byte-for-byte deterministic. The menu only builds the 10 cards of the active district tab.
+- **Map generation:** border walls plus an open inner ring guarantee connectivity; one of five obstacle patterns (`pillars`, `blocks`, `aisles`, `chambers`, `maze`) is grown with seeded density; BFS from `S` places the extraction on the farthest reachable cell and verifies reachability of exit, loot, intel, hides and guard waypoints. **City gates are carved through the border walls** so every arena connects to the open world.
+- **Guard planning:** deterministic class mixes by district tier (Scouts from district 3, Wardens from district 5, Tactical/Sniper/Elite in later districts; boss contracts ensure enough boss-capable guards), shuffled and marked as targets. Patrol loops of 2–4 waypoints are validated to stay outside the spawn's vision radius.
+- **Scaling:** map size grows from 17×12 to 28×20, guards from 3 to 13, par time 69–219s, loot and `visionScale` rise by district. Every one of the 100 maps and patrol-route sets is unique (asserted in tests).
+
+| # | District | Contracts | Difficulty | Theme · Layout | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Training District | 1–10 | Easy | `facility` · pillars | Day lighting; Police Guards only |
+| 2 | Downtown | 11–20 | Easy–Medium | `downtown` · blocks | First Timed contracts (#19, #20) |
+| 3 | Industrial Zone | 21–30 | Medium | `warehouse` · aisles | + Fast Scouts / Tactical Guards |
+| 4 | Harbour District | 31–40 | Medium | `harbour` · blocks | + Snipers; Silent Run extracts |
+| 5 | Night City | 41–50 | Medium–Hard | `nightcity` · chambers | Night lighting; first boss (#48) |
+| 6 | Military District | 51–60 | Hard | `military` · chambers | Boss #56; survive 70–80s |
+| 7 | Luxury District | 61–70 | Hard | `luxury` · blocks | All 6 classes; bosses #63, #69 |
+| 8 | Airport & Transport Zone | 71–80 | Very Hard | `airport` · aisles | Boss #76; survive 80–90s |
+| 9 | Government District | 81–90 | Very Hard | `government` · chambers | Night; bosses #83, #88 |
+| 10 | Final City Operations | 91–100 | Expert | `fortress` · maze | Night; all classes + Boss Guards; #100 finale (Timed) |
+
+Map legend: `#` wall, `C` crate/cover, `H` shadow hide spot, `S` start, `E` extraction, `c` gold coin, `g` Vice Gem, `I` intel cache (violet), `.` floor.
+
+---
+
+## 7. Open world, vehicles & parachute
+
+### Vice Streets city
+
+Every mission arena sits inside an explorable coastal city (`frontend/src/City.js`): asphalt roads with lane dashes and crosswalks, sidewalks, themed buildings with lit windows and neon signs, beach and promenade, turquoise harbour with pier and boats, palms, benches, street lamps, industrial lots, bridges, parking bays and a perimeter wall. Lighting mood follows the district (vivid day, golden sunset, dusk, neon night). City colliders merge into the arena collision world.
+
+**Navigation aids (all real, all live):**
+
+- Glowing **EXIT TO VICE STREETS** gate markers with floating labels; walk through or press `E — EXIT AREA`.
+- From the city: `E — ENTER MISSION` at the gate to return to the contract.
+- HUD **guide chip**: rotating arrow, objective kicker, instruction text and live distance in metres.
+- **Minimap** (top-right): player arrow, visible enemies only (never through walls), objective/target, extraction, mission gates, nearby vehicles, launch pads, safe house/garage landmarks, and the current guide destination. The **LEGEND** button toggles an 11-row icon legend.
+- World beacons: car icons over stealable vehicles, parachute icons over SKY LAUNCH pads, exit/target/mission markers — labels auto-fit so nothing is clipped.
+
+### Vehicles (all drivable)
+
+| Vehicle | Type | Character |
+| --- | --- | --- |
+| **Neon GT** | Sports car | Fastest, grippy |
+| **Ocean Cruiser** | Sedan | Balanced |
+| **Dune Voyager** | SUV | Tough, heavier |
+| **Palm Runner** | Motorcycle | Agile street bike |
+
+Approach → `E — STEAL VEHICLE` (touch INTERACT / STEAL). The operative sits in the driver seat, the camera follows with look-ahead and a wider zoom, and the HUD shows vehicle name, **km/h speed** and a **vehicle health bar**. `W/S` accelerate / brake-reverse, `A/D` steer, `Shift` turbo, `F` exit (touch: GAS / BRAKE / ◀ ▶ / TURBO / EXIT). Arcade physics with speed-sensitive steering, swept-circle collisions against city/arena colliders, engine audio that follows RPM, headlight/brake visuals and damage. Exiting places you safely beside the vehicle; prompts never appear when you are too far away. The **Sunset Garage** repairs nearby vehicles.
+
+### Sky Launch & parachute
+
+Pink **SKY LAUNCH** platforms (e.g. SUNSET PLAZA, BEACH LAUNCH) are marked with floating parachute beacons and minimap icons. Step on the pad → `E` or `J` (touch JUMP) launches you upward → while airborne the prompt shows **DEPLOY PARACHUTE** with your altitude and the touch button becomes **CHUTE** → press `J` to open the canopy → steer with WASD / MOVE stick → land safely (no fall damage under canopy). The HUD mobility chip shows AIRBORNE / PARACHUTE + altitude, and the camera rises with you so the character stays on screen. Deployment is only possible while actually airborne — no ground deploy, no stuck-in-air state.
+
+---
+
+## 8. UI / HUD
+
+- **Main menu:** original thief-vs-police emblem + **CRIME CITY / VICE STREETS** branding, tagline, Start Contract, Tutorial / Operatives / How to Play / Settings, live 3D coastal showcase with a neon CRIME CITY sign, wallet chips (coins, Vice Gems), backend sync status, theme and sound toggles. The **Mission Board** has 10 district tabs, region header and 10 contract cards per district (mini-map preview, objective, modifiers, guard count, difficulty pips, Ready/Locked/Done, best rating/time).
+- **HUD:** contract codename/name + objective, detection chip (UNDETECTED / SUSPICIOUS / SEARCHING / HUNTED / CRUISING), guard tracker with target/dead/alerted pips, coin/gem/time stats, vitality bar, ability chip with cooldown, mobility chip (vehicle km/h + health, or parachute altitude), guide chip (arrow + distance), tutorial card with step dots and SKIP, contextual prompt, minimap + legend, pause button. Touch devices get the MOVE stick + TAKEDOWN / ABILITY / JUMP / INTERACT buttons, and dedicated driving pedals while in a vehicle.
+- **Contextual prompts only for available actions:** `E — STEAL VEHICLE`, `E — ENTER GARAGE`, `E — ENTER SAFE HOUSE`, `E — SKY LAUNCH`, `E — EXIT AREA`, `E — ENTER MISSION`, `F — EXIT VEHICLE`, `J — DEPLOY PARACHUTE`, Space/click Takedown/Strike. On touch devices the key chips become the actual button names (STEAL / EXIT / ENTER / LAUNCH / TAKEDOWN / CHUTE…).
+- **Light & Dark themes** restyle every screen, chip, modal and HUD token; the choice persists and is applied pre-paint on reload.
+- **Responsive:** verified at 360×640, 390×844, 768×1024, 1024×768 and 1920×1080 — no horizontal overflow; guide/minimap/tutorial/tracker reflow into dedicated compact layouts on phones; driving pedals replace the stick while driving.
+
+Current screenshots: [`docs/screenshots-crime-city/`](docs/screenshots-crime-city) — main menu, tutorial steps, visible guards (per class + day/night), city exit & exploration, car-steal prompt, driving HUD, parachute launch & air, minimap legend, light/dark gameplay, mobile gameplay/driving/parachute, plus per-viewport menu/gameplay/driving captures (`resp-*`).
+
+---
+
+## 9. Stealth & combat mechanics
+
+- **Movement & collision:** circle-vs-AABB resolution with wall sliding; walls and crates block movement, movement rays and vision.
+- **Line of sight:** 2D segment-vs-AABB raycasts against every wall/crate collider. Detection requires the player inside the FOV cone, within vision range, unobstructed, not hidden and not veiled.
+- **Takedown vs. combat:** unaware guards can be silently executed within 2.45 units with clear LOS. Aware guards must be struck (Space/click) — scaled damage, stagger, hit reactions, knockback. Bosses resist the first stealth takedown (−50% max HP, alarm) and **enrage** at ≤50% HP.
+- **Reinforcements & coordination:** alarms alert neighbours (`hearAlert`, 7.5 m); tier 4+ contracts spawn up to 3 reinforcements that hunt with A* and are excluded from objective counts. Aware guards use cover, flank, and at most two attack simultaneously.
+- **Hiding:** shadow pools (`H`) conceal you with a purple ring + HUD chip; leaving breaks concealment.
+- **Health & damage:** telegraphed attacks, short invulnerability after a hit, per-operative HP. Parachute landings are safe. Game Over shows the exact failure cause, killer, eliminations and survival time.
+- **Pickups:** auto-collect within 1.15 units with particles, sound and toasts.
+- **Extraction:** locked until the objective is met, with objective-specific hints (`TARGETS 1 LEFT`, `INTEL 1/2`, `HOLD 0:12`…).
+- **Rating:** `score = 100 − 8·alerts − min(42, max(0, time − par)·0.55)`; `S ≥ 88`, `A ≥ 68`, else `B`.
+
+---
+
+## 10. Visuals & audio
+
+- **Rendering:** Three.js `0.187` WebGL, ACES filmic tone mapping, PCF shadows, sRGB output; aspect-aware top-down gameplay camera with driving look-ahead and altitude follow; cinematic menu showcase.
+- **Models & animation (`models.js`):** stylized cartoon humans from layered procedural geometry — expressive heads (eyes/brows/mouths), hair/hats/headsets, torsos, jackets, arms with hands, legs with shoes; distinct outfits per operative and per guard class; idle breathing/look-around, walk/run cycles, takedown, strike, stagger, alert point, attack wind-up/swing, parachute/air poses.
+- **Effects:** takedown bursts, dash trails, pickups, hide rings, alert pulses, hit sparks, boss enrage ring, launch/parachute rings, vehicle dust/skid, extraction ring, screen shake, flashes.
+- **Audio (all original, synthesized with Web Audio at runtime):** ambient synth loop, UI sounds, footsteps, suspicious sting, alert siren, boss enrage sting, takedown/strike impacts, vehicle enter/exit + engine, parachute/launch cues, coin/gem chimes, ability, hurt, exit lock/open, victory and game-over stings. Master/music/SFX volumes and toggles are wired to settings; audio unlocks on first user gesture.
+
+---
+
+## 11. Persistence & backend API
+
+Progress is saved **locally** (`localStorage`: `shadowHunter.playerKey.v1`, `shadowHunter.profile.v1` — key names kept for save compatibility) and **server-side** via FastAPI + SQLite in `backend/`. Offline, the game falls back to a local mirror of the same rules and shows an offline sync chip; online it re-syncs.
+
+- Profile key: generated `hunter-<hex>` per browser, or `?player=<key>` in the URL.
+- Saved data: unlocked characters, selected character, coins/gems, totals, per-level completion/best time/rating/takedowns, settings (including `theme` and `tutorialCompleted`), run log.
+
+| Method & path | Purpose |
+| --- | --- |
+| `GET /` | Service info (`Crime City: Vice Streets`) |
+| `GET /api/health` | Health check (`status`, `service`, `database`, `server_events`, `version`) |
+| `GET /api/hunter/profile/{player_key}` | Fetch (or create default) profile |
+| `PUT /api/hunter/profile/{player_key}` | Update `selected_character`, `unlock_character`, `settings` |
+| `POST /api/hunter/run` | Submit a run result; validates unlocks and banks rewards + sequential unlocks |
+
+SQLite schema is **additive**: `init_db()` creates `hunter_profiles`, `hunter_levels`, `hunter_runs` with `CREATE TABLE IF NOT EXISTS` and never alters or drops legacy tables.
+
+---
+
+## 12. Tech stack
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | Vite 8.4.2, vanilla JavaScript ES modules, HTML5, CSS3 (Grid/Flexbox, `100dvh`), Three.js 0.187.0 |
-| Backend | Python 3.13.15, FastAPI 0.168.0, Uvicorn 0.56.0, WebSockets |
-| Storage | SQLite (Python standard library `sqlite3`) |
-| ML | pandas 3.1.2, numpy 2.2.6, scikit-learn 1.6.1, joblib 1.6.0 |
-| Data Science / Charts | pandas, numpy, matplotlib 3.11.2, Pillow 13.0.0 |
-| Game AI | Local rule-based state machines and bounded adaptive controller |
-| Branding | Original SVG/ICO/PNG icons generated locally with Pillow (`tools/make_brand_icons.py`) |
-| Tooling | npm, Python venv, unittest, git |
+| Frontend | Vanilla ES modules, Vite `^8.4.2`, Three.js `^0.187.0` (no UI framework) |
+| Styling | Hand-written responsive CSS (`frontend/src/style.css`) |
+| Backend | Python, FastAPI `0.168.0`, Uvicorn `0.56.0`, SQLite (stdlib `sqlite3`) |
+| Frontend tests | Node.js built-in test runner (`node --test`), Node v24.22.1 |
+| Backend tests | Python `unittest` (real Uvicorn server on a free port + temporary SQLite DB) |
+
+**Dependencies:** frontend runtime dependency is `three` (dev: `vite`); backend requires only `fastapi` and `uvicorn[standard]`. No ML/analytics library is imported by the active backend. No external services, paid APIs or API keys are used (₹0 / free-only).
 
 ---
 
-## System Architecture
+## 13. Folder structure
 
-```mermaid
-flowchart LR
-  subgraph Browser["Browser Client (Vite + Vanilla JS)"]
-    UI["UI.js / Codex.js / AILab.js<br/>screens, HUD, rulebook, room panel, AI Lab"]
-    Game["Game.js<br/>match loop and mode rules"]
-    AI["Rule-based gameplay AI<br/>Enemy.js, Boss.js, Companion.js, Director.js"]
-    Three["Three.js scene<br/>Arena, HeroModel, Effects, CameraRig"]
-    Controls["Controls.js<br/>keyboard, mouse, touch joystick"]
-    Net["Network.js<br/>WebSocket client, rooms, reconnect"]
-    Prog["Progression.js<br/>localStorage cache and API sync"]
-    UI --> Game
-    Game --> AI
-    Game --> Three
-    Controls --> Game
-    Game --> Net
-    Game --> Prog
-  end
-
-  subgraph Server["Backend (Python FastAPI + Uvicorn)"]
-    API["REST API<br/>health, matches, runs, progress, ML, analytics"]
-    WS["WebSocket hub /ws<br/>free brawl + friends rooms"]
-    Rooms["rooms.py<br/>room state, host, ready, grace, cleanup"]
-    Analytics["analytics.py<br/>pandas + matplotlib"]
-    ML["app/ml inference<br/>joblib model + fallback"]
-    DB[("SQLite<br/>backend/data/arena.db (gitignored)")]
-    API --> DB
-    API --> Analytics
-    API --> ML
-    WS --> Rooms
-    WS --> DB
-    Analytics --> DB
-  end
-
-  Prog -- "HTTP :8000/api" --> API
-  Net -- "WebSocket :8000/ws" --> WS
+```
+SuperheroArena/                      # internal folder name kept for compatibility
+├─ README.md
+├─ start.bat                         # one-click: backend :8000 + frontend :5173 + browser
+├─ docs/
+│  ├─ screenshots-crime-city/        # current Crime City QA screenshots (PNG)
+│  ├─ screenshots-vice/              # earlier visual-overhaul QA screenshots
+│  └─ screenshots/                   # earlier Shadow Hunter QA screenshots
+├─ tools/
+│  └─ make_brand_icons.py            # regenerates PWA icons in frontend/public
+├─ backend/
+│  ├─ requirements.txt               # fastapi, uvicorn[standard]
+│  ├─ data/                          # arena.db (SQLite; additive at runtime)
+│  ├─ tests/
+│  │  ├─ test_backend.py             # 14 active integration tests (temp DB, real server)
+│  │  └─ test_act4.py                # retired ML/analytics suite placeholder (1 test)
+│  ├─ app/
+│  │  ├─ main.py                     # FastAPI app + hunter endpoints (GAME_NAME = Crime City: Vice Streets)
+│  │  ├─ db.py                       # additive schema + profile/run logic (MAX_LEVEL = 100)
+│  │  ├─ analytics.py, rooms.py      # LEGACY, inert, not imported by main.py
+│  │  └─ ml/                         # LEGACY ML modules, inert, not imported
+│  └─ ml/                            # LEGACY model artifacts/scripts, inert
+└─ frontend/
+   ├─ index.html                     # title "Crime City: Vice Streets", favicon/manifest links
+   ├─ vite.config.js, package.json
+   ├─ public/                        # icon-1024/512/192.png, apple-touch-icon.png,
+   │                                 # favicon.ico / favicon.svg / favicon-32/48.png, manifest.webmanifest
+   ├─ tests/
+   │  └─ game-logic.test.mjs         # 13 Node tests
+   └─ src/
+      ├─ main.js                     # bootstraps Game on #app ([CrimeCity] console prefix)
+      ├─ config.js                   # characters, 7 guard classes, rewards, themes, settings, keys
+      ├─ levels.js                   # reusable 100-mission system (districts, configs, seeded generator)
+      ├─ geometry.js                 # circle/AABB, segment-AABB, LOS, raycast, angle helpers
+      ├─ pathfinding.js              # tile-grid A* + string-pull smoothing
+      ├─ models.js                   # procedural cartoon humans (operatives + 7 guard classes), animation rigs
+      ├─ portraits.js                # original SVG portraits, map previews, UI icons
+      ├─ Arena.js                    # arena/scene, lights, vision cones, exit visuals, city gate carving
+      ├─ City.js                     # open-world Vice Streets: roads, beach, harbour, buildings,
+      │                              # neon CRIME CITY signs, palms, launch pads, landmarks, showcase
+      ├─ Markers.js                  # WorldBeacon floating markers (car/parachute/exit/target/…)
+      ├─ Vehicles.js                 # 4 drivable vehicles, arcade physics, collisions, enter/exit
+      ├─ Assassin.js                 # player controller, jump/launch/parachute, driving hand-off, abilities
+      ├─ Guard.js                    # guard FSM, A* movement, combat/boss/reinforcements
+      ├─ Effects.js                  # particles, rings, slashes, shake
+      ├─ Audio.js                    # WebAudio synthesized music + SFX
+      ├─ Input.js                    # keyboard/mouse + touch stick/buttons + driving pedals
+      ├─ Persistence.js              # backend API client + localStorage fallback
+      ├─ UI.js                       # menu, HUD, minimap + legend, tutorial card, roster, settings, overlays
+      ├─ Game.js                     # game loop, camera, tutorial, guide/beacons, prompts, scoring, debug hooks
+      ├─ style.css                   # light/dark tokens + responsive styling
+      └─ core/, ui/, net/            # LEGACY SuperheroArena modules, inert, not imported
 ```
 
----
+> Legacy folders (`frontend/src/core|ui|net`, `backend/app/analytics.py`, `backend/app/rooms.py`, `backend/app/ml/`, `backend/ml/`, `backend/tests/test_act4.py`) are kept on disk untouched and are not bundled or imported by the active game.
 
-## Frontend and Backend Folder Structure
+### Brand icon files
 
-```text
-SuperheroArena/
-├── start.bat                         Windows one-click launcher
-├── README.md                         Project documentation
-├── .gitignore                        Excludes node_modules, venv, dist, DBs, logs, secrets
-├── docs/
-│   └── screenshots/                  Real browser screenshots (Act 4 current + Act 3 history)
-├── tools/
-│   └── make_brand_icons.py           Local generator for favicon/PNG brand icons
-├── backend/
-│   ├── requirements.txt              FastAPI, uvicorn, numpy, pandas, scikit-learn, joblib, matplotlib, pillow
-│   ├── app/
-│   │   ├── __init__.py
-│   │   ├── main.py                   FastAPI app, REST endpoints, ML/analytics endpoints, WebSocket hub
-│   │   ├── db.py                     SQLite schema, additive migrations, progression writes
-│   │   ├── analytics.py              pandas/numpy KPI summary, CSV export, matplotlib charts
-│   │   ├── rooms.py                  Friends room state, host/ready/reconnect validation
-│   │   └── ml/
-│   │       ├── dataset.py            Synthetic dataset generator with honesty label
-│   │       ├── features.py           8-feature validation, bounds and clamping
-│   │       ├── trainer.py            Candidate CV comparison, test metrics, joblib save
-│   │       └── inference.py          Model loading, prediction, fallback heuristic, player advice
-│   ├── ml/
-│   │   ├── generate_data.py          Reproducible synthetic dataset CLI
-│   │   ├── train_model.py            Reproducible training CLI
-│   │   └── artifacts/                Saved model, synthetic dataset CSV, metadata, metrics (included)
-│   ├── tests/
-│   │   ├── test_backend.py           Legacy backend HTTP + WebSocket integration tests (6)
-│   │   └── test_act4.py              Act 4 ML, analytics, rooms tests (17)
-│   └── data/
-│       └── arena.db                  Local runtime database (created automatically, gitignored)
-└── frontend/
-    ├── index.html                    Menu, HUD, codex, AI Lab, room panel, overlays, touch controls
-    ├── package.json
-    ├── package-lock.json
-    ├── vite.config.js
-    ├── public/
-    │   ├── favicon.ico / favicon.svg / favicon-32.png
-    │   ├── apple-touch-icon.png / icon-192.png / icon-512.png
-    │   └── manifest.webmanifest
-    ├── dist/                         Production build output (gitignored)
-    └── src/
-        ├── main.js                   App entry point, exposes window.game for debugging
-        ├── style.css                 Responsive UI, AI Lab, room panel, branding styles
-        ├── config.js                 Gameplay tuning, heroes, modes, API/WS URLs
-        ├── core/
-        │   ├── Game.js               Master game controller, match loop, room flow, run reporting
-        │   ├── Arena.js              Procedural arena and collision helpers
-        │   ├── HeroModel.js          Redesigned procedural cartoon hero models and animations
-        │   ├── Companion.js          Redesigned AEGIS model, expressions and support behaviour
-        │   ├── Enemy.js              Voidbot FSM and personalities
-        │   ├── Boss.js               NEXUS-9 three-phase boss
-        │   ├── Director.js           Adaptive difficulty controller
-        │   ├── Campaign.js           Six-level story data, clues, cores, upgrades
-        │   ├── Missions.js           Mission chains and objectives
-        │   ├── Progression.js        XP, levels, achievements, localStorage/API sync
-        │   ├── CameraRig.js          Smooth third-person follow camera
-        │   ├── Controls.js           Keyboard, mouse, joystick, touch buttons
-        │   ├── Effects.js            Pooled projectiles, shards, shockwaves
-        │   ├── HealthBar.js          Billboard health bars
-        │   └── mathUtils.js          Clamp, lerp, damping helpers
-        ├── net/
-        │   └── Network.js            WebSocket client, rooms, sessionStorage token, reconnect
-        └── ui/
-            ├── UI.js                 DOM screens, room panel, ML advice card, HUD
-            ├── Codex.js              Rulebook, AI guide, ML advisory page, progress rendering
-            ├── AILab.js              ML pipeline + analytics dashboard rendering
-            └── heroArt.js            Original SVG hero portraits for menu cards
-```
-
-Note: `backend/ml/artifacts/` contains locally trained model artifacts (`difficulty_model.joblib`, `training_data.csv`, `model_metadata.json`, `evaluation_metrics.json`) and is intentionally included so the app works immediately after clone. No real player data is in those artifacts.
+Original generated icon (cartoon thief + police officer chase, sunset neon coast): source render in `vibe_images/`, shipped sizes in `frontend/public/` — `icon-1024.png`, `icon-512.png`, `icon-192.png`, `apple-touch-icon.png`, `favicon-32.png`, `favicon-48.png`, `favicon.ico`, `favicon.svg`, `manifest.webmanifest`. `index.html` links them and sets the tab title **Crime City: Vice Streets**.
 
 ---
 
-## Installation Requirements
+## 14. Install & run
 
-- **Python:** 3.13+ (tested with 3.13.15).
-- **Node.js:** 24+ (tested with 24.22.1) and npm 12+.
-- **Git:** 2.52+ (optional for local play).
-- **OS:** Windows, macOS, or Linux. `start.bat` is provided for Windows.
-- A modern browser with WebGL, ES modules and WebSocket support.
+**Prerequisites:** Node.js 18+ (tested v24.22.1) and Python 3.11+ (tested 3.13). Everything runs locally; no network access or paid services required.
 
-No paid services, API keys, cloud accounts or external assets are required.
+### One-click (Windows)
 
----
+Double-click `start.bat` — starts the backend (`:8000`), the Vite frontend (`:5173`) and opens the browser.
 
-## Step-by-Step Local Setup
+### Manual setup
 
-1. Open a terminal in the project root:
-
-   ```bash
-   cd E:\RobloxProjects\SuperheroArena
-   ```
-
-2. Create the backend virtual environment and install backend dependencies:
-
-   ```bat
-   cd backend
-   python -m venv .venv
-   .venv\Scripts\python.exe -m pip install -r requirements.txt
-   ```
-
-   On macOS/Linux use `.venv/bin/python -m pip install -r requirements.txt`.
-
-3. Install frontend dependencies:
-
-   ```bat
-   cd ..\frontend
-   npm install
-   ```
-
-4. Start the backend and frontend using either the one-click launcher or the manual commands below.
-
-### Windows One-Click Launcher
-
-```bat
-start.bat
-```
-
-`start.bat` opens two console windows:
-
-- Backend: `http://127.0.0.1:8000`
-- Frontend: `http://localhost:5173`
-
-It then waits briefly and opens the game in the default browser.
-
----
-
-## Backend and Frontend Run Commands
-
-### Backend (Terminal 1)
-
-```bat
+```bash
+# 1. Backend
 cd backend
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt     # Windows
 .venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
 
-### Frontend (Terminal 2)
-
-```bat
+# 2. Frontend (new terminal)
 cd frontend
+npm install
 npm run dev
+# open http://127.0.0.1:5173
 ```
 
-Open `http://localhost:5173`.
+The game still works offline against `localStorage` if the backend is not running.
 
-Useful local endpoints and commands:
+### Useful URLs
 
-- Health check: `http://127.0.0.1:8000/api/health`
-- Interactive API docs: `http://127.0.0.1:8000/docs`
-- WebSocket URL: `ws://127.0.0.1:8000/ws`
-- Production build: `cd frontend && npm run build` (output in `frontend/dist/`)
-- Production preview: `cd frontend && npm run preview` (default port `4173`)
-- Backend + Act 4 tests: `cd backend && .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v`
-- Retrain ML model: `cd backend && .venv\Scripts\python.exe ml\train_model.py`
-- Regenerate brand icons (optional): `python tools\make_brand_icons.py` (requires Pillow)
+- Game: `http://localhost:5173` (add `?player=my-name` for a specific profile key)
+- Backend health: `http://127.0.0.1:8000/api/health`
+- API docs: `http://127.0.0.1:8000/docs`
 
-**Windows note:** if `pip` reports a permission error, use `python -m pip` or the virtual environment Python shown above.
+### Tests & production build
+
+```bash
+cd frontend
+npm test            # node --test tests/*.test.mjs   → 13 tests
+npm run build       # Vite production build → frontend/dist
+
+cd ../backend
+.venv\Scripts\python.exe -m unittest discover -s tests   # 15 tests (temp DB, real server)
+```
 
 ---
 
-## API and WebSocket Overview
+## 15. Test results (actual runs, 2026-12-16)
 
-### REST API
-
-| Endpoint | Method | Purpose |
+| Check | Command | Result |
 | --- | --- | --- |
-| `/api/health` | GET | Service version, database status, server event count, connected players, active rooms |
-| `/api/leaderboard` | GET | Top players by total score from legacy match history |
-| `/api/matches` | GET | Recent legacy match results |
-| `/api/matches` | POST | Record a match result (minimum 5 seconds duration) |
-| `/api/runs` | POST | Record a full run: XP, story level, first clear, replay flag, missions, achievements, upgrades, decisions, boss win, difficulty stats; returns advisory `ml_recommendation` |
-| `/api/progress/{player_key}` | GET | Return profile: XP, level, story chapter, missions completed, boss wins, achievements, completed levels, upgrades, recent missions |
-| `/api/ml/info` | GET | Model info: status, metadata, metrics, dataset label, features, fallback behavior, advisory flags |
-| `/api/ml/predict` | POST | Predict advisory difficulty from any subset of the 8 features; returns label, scalar, probabilities, confidence, source, fallback flags |
-| `/api/ml/recommend/{player_key}` | GET | Recommend next-run difficulty from the player's stored run history |
-| `/api/analytics/summary` | GET | KPI summary, record counts, coverage notes, chart URLs, generated timestamp, data source |
-| `/api/analytics/csv` | GET | Download raw `difficulty_stats` rows joined with player names as CSV |
-| `/api/analytics/chart/{name}.png` | GET | Render matplotlib chart PNG: `difficulty_distribution`, `kill_death_by_mode`, `mission_completion`, `survival_duration`, `ability_usage`, `player_performance` |
-| `/ws` | WebSocket | Real-time multiplayer: classic free brawl or friends rooms |
+| Frontend unit/logic tests | `cd frontend && node --test tests/*.test.mjs` | **13 passed, 0 failed** — config sanity; 100-contract / 10-district catalog; all 100 generated maps valid; reachability + spawn-safety; A*; collision; LOS; angle helpers; sequential unlocks through 100; lazy cache determinism. |
+| Production build | `cd frontend && npm run build` | **Success** (`dist/assets/index-*.js` ≈ 912 kB, gzip ≈ 244 kB). Only advisory: JS chunk > 500 kB (Three.js). |
+| Backend tests | `cd backend && .venv\Scripts\python.exe -m unittest discover -s tests` | **Ran 15 tests — OK** (14 active integration tests against a real Uvicorn app + temp SQLite DB, plus 1 retired ML-suite placeholder). Service name asserts `Crime City: Vice Streets`. |
 
-### WebSocket Messages
+### 15.1 Live browser QA (headless Chrome + CDP, real WebGL via SwiftShader)
 
-| Message | Direction | Description |
-| --- | --- | --- |
-| `welcome` | Server → Client | Client ID, current player snapshot, arena limits |
-| `join` / `name` | Client → Server / Server → Others | Player joins with name or renames |
-| `state` | Client ↔ Server | Throttled position, rotation, health, animation; clamped and speed-checked server-side |
-| `attack` | Client → Server / Server → Clients | Attack kind relayed for visuals; server validates cooldown |
-| `attack_denied` | Server → Client | Attack rejected by cooldown check |
-| `pvphit` | Server → Clients | Validated PvP damage, remaining HP, KO flag, score gain, attacker score |
-| `leave` | Server → Others | Player disconnected |
-| `ping` / `pong` | Client ↔ Server | Connectivity check |
-| `create_room` / `join_room` / `reconnect_room` / `leave_room` | Client → Server | Friends room lifecycle requests |
-| `ready` / `start_match` / `reset_room` / `kick_player` / `room_state` | Client → Server | Room controls and state request |
-| `room_joined` / `room_rejoined` / `room_update` / `room_left` / `room_kicked` / `room_closed` / `room_error` | Server → Client | Room membership, updates, notifications and errors |
-| `match_start` / `session_replaced` | Server → Client | Room match start with spawn points; duplicate session replacement notice |
+Screenshots in [`docs/screenshots-crime-city/`](docs/screenshots-crime-city). Console/exception log: **0 errors** in the final runs.
 
-Server-side PvP constants: melee cooldown 0.35 s, projectile 0.7 s, special 4.5 s; melee range 2.6, special range 6.0; melee damage 12, special damage 22; KO bonus 100. State updates are accepted at most 20 times per second and clamped to arena bounds and speed limits. Room actions are validated server-side (code format, capacity, host-only controls, ready gating, room membership).
+- **Branding:** tab title `Crime City: Vice Streets` (menu / tutorial / contract / completion variants), custom favicon + manifest linked, original emblem in topbar and hero, neon showcase sign reads CRIME CITY / VICE STREETS, backend `/api/health` service name updated.
+- **Desktop tutorial (fresh profile, 1440×900):** auto-start → step 1 move → step 2 takedown prompt + guard eliminated → step 3 guide arrow + gate exit → step 4 steal Palm Runner + drive (speed ≈ 20.5) → step 5 launch pad → airborne (alt ≈ 9–10 m, DEPLOY PARACHUTE prompt) → chute open → safe landing → completion overlay, `tutorialCompleted` saved, `unlocked_levels = [1]`.
+- **Visible guards:** all 7 classes verified at runtime with visible rigs — L63 sunset (Elite, Fast Scout, Tactical, Boss Guard, Police, Sniper), L6 day (3 Police Guards), L94 night fortress (13 guards incl. Boss Guard + Heavy Guards). Per-class screenshots in `guards/`.
+- **City navigation:** gate exit prompt `E — EXIT AREA`, outside guide with distance, re-enter prompt `E — ENTER MISSION` at the gate, landmark prompts (safe house HEAL, garage GARAGE, pad LAUNCH), minimap legend (11 rows), Light/Dark gameplay toggle.
+- **Mobile/touch (390×844, device emulation):** MOVE stick actually moves the player; touch TAKEDOWN eliminates the guard; touch INTERACT steals the Palm Runner; GAS holds accelerate (speed ≈ 22, `.pressed` state), ◀ steers, EXIT leaves the vehicle; JUMP launches, button becomes CHUTE, parachute deploys and lands; completion overlay; SKIP TUTORIAL saves completion and starts Mission 1; Replay from the completion screen and from Settings both restart the tutorial. Touch prompts/tutorial text use button names (STEAL / EXIT / CHUTE / TAKEDOWN).
+- **Responsive:** menu + gameplay + driving HUD checked at 360×640, 390×844, 768×1024, 1024×768, 1920×1080 — `scrollWidth === innerWidth` (no horizontal overflow), no clipped controls; phone layouts reflow guide/minimap/tutorial/tracker; driving pedals replace the stick on touch.
+
+**Honest caveats:** headless SwiftShader renders at a low frame rate, so gameplay was advanced with manual simulation steps (`_updatePlaying(1/60, …)`) plus real key/touch events rather than wall-clock playback; a GPU browser at normal frame rates was not screenshot-tested here. Mobile was verified with Chrome device emulation, not a physical phone. Full 100-contract regression was via unit tests + sampled live missions, not all 100 played in the browser. City traffic is decorative (NPC cars are not stealable); parked player vehicles are all drivable.
 
 ---
 
-## SQLite Database Information
+## 16. Known limitations
 
-- **Location:** `backend/data/arena.db` (created automatically on backend startup).
-- **Version control:** `backend/data/` and all `*.db` files are gitignored; no runtime database is committed.
-- **Migrations:** `db.init_db()` runs additive-only migrations at startup. Existing tables and rows are preserved; columns are added only when missing.
-- **Player key:** the frontend generates and stores a per-browser key in `localStorage` (`arena.playerKey.v1`) and sends it as `player_id` to `/api/runs` and `/api/progress/{key}`.
-- **Offline cache:** `arena.progress.v2` stores a local copy of XP, story chapter, completed levels, upgrades, achievements and history. On load, the client merges the newer server profile.
-- **Room state:** rooms live in backend memory (no new room tables); room sessions are per-tab in `sessionStorage` under `arena.room.v1`.
-
-### Tables
-
-| Table | Purpose |
-| --- | --- |
-| `server_events` | Server start/stop event log |
-| `players` | Player/display-name records keyed by player ID |
-| `matches` | Legacy match scores, kills and duration |
-| `progress` | XP, derived level, story chapter, missions completed, boss wins |
-| `missions` | Completed mission records per player key, mode, level, type and XP |
-| `boss_victories` | Boss victory records with duration |
-| `achievements` | Unlocked achievement IDs per player key |
-| `difficulty_stats` | Per-run stats for progression and ML/analytics; additive Act 4 columns include `player_level`, `level`, `missions_total`, `missions_completed`, `ability_uses`, `score`, `won`, `stats_version` |
-| `story_levels` | First-clear records; unique per player key and level for idempotent unlocks |
-| `story_decisions` | Story decision choices and outcomes |
-| `player_upgrades` | Permanently unlocked fusion upgrades per player key |
-
-The original tables are retained; all Act 2, Act 3 and Act 4 schema changes are additive. Legacy `difficulty_stats` rows with `stats_version = 0` are preserved and honestly reported as legacy/partial coverage by analytics.
+- **No AI/ML or Data Science features by requirement** for this phase. Legacy ML/analytics files exist on disk but are inert; the profile/run API is structured so future analytics can sit alongside it without touching gameplay code.
+- **Legacy files remain on disk** (see §13) — not bundled, not imported; deleting them is optional cleanup left to you.
+- **Auth:** player keys are local profile identifiers, not authentication.
+- **Audio:** browsers block Web Audio until the first user gesture; all audio is synthesized.
+- **Bundle size advisory:** the Three.js bundle exceeds Vite's 500 kB chunk warning; no code splitting applied.
+- **Verification environment:** headless software WebGL + device emulation (see caveats above); physical-phone and GPU performance profiling not performed here.
+- **Debug hooks:** `window.game` exposes QA helpers (`debugTeleport`, `debugSnapshot`, `_updatePlaying`) used for automated verification; harmless for normal play.
 
 ---
 
-## Testing Results and Evidence
+## 17. Originality & asset credits
 
-Tests were run locally on **2026-12-14** on Windows with the backend on `127.0.0.1:8000` and Vite on `127.0.0.1:5173` (Python 3.13.15, Node 24.22.1, Vite 8.4.2, FastAPI 0.168.0). Backend tests use temporary SQLite files and do not modify `backend/data/arena.db`.
-
-| Check | Result | Evidence |
-| --- | --- | --- |
-| Backend + Act 4 test suites | **PASS — 23/23** | `.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v`: 17 Act 4 tests (ML pipeline/dataset/inference/fallback, analytics KPIs/empty dataset, room manager rules/grace/host transfer/capacity, HTTP ML/analytics endpoints, runs + ML advice, room create/ready/start/PvP/kick flow, room disconnect/reconnect, room cleanup) plus 6 legacy backend tests; 10.635 s. |
-| ML training reproducibility | **PASS** | `.venv\Scripts\python.exe ml\train_model.py` ran and saved local artifacts: dataset label `SYNTHETIC_GENERATED_DATASET_NOT_REAL_PLAYER_DATA`, selected `logistic_regression`, test accuracy 0.90, macro F1 0.9002, CV comparison reported, model saved to `backend/ml/artifacts/difficulty_model.joblib`. |
-| Frontend production build | **PASS** | `npm run build`: Vite 8.4.2, 28 modules transformed, built in 767 ms; `dist/index.html` 14.26 kB, CSS 50.15 kB, JS 779.37 kB (gzip 206.08 kB). One non-fatal chunk-size warning because Three.js pushes the bundle over 500 kB. |
-| ML API + fallback | **PASS** | Unit + HTTP tests cover model info, predict, corrupt/missing artifact fallback (`source: fallback_heuristic`), feature clamping/sanitising, player history recommendation, and `/api/runs` returning advisory `ml_recommendation`. Browser results-screen test showed `ML ADVISORY · NEXT RUN DIFFICULTY`, `ML MODEL`, `STANDARD · ×1`, `confidence 68.3% (easy 32% · hard 0% · standard 68%)`, `player_history_last_1_runs`, `advisory only — never changes combat or multiplayer`. |
-| Analytics API, CSV and charts | **PASS** | Unit + HTTP tests cover controlled rows, K/D null handling when deaths = 0, legacy/enriched coverage, empty dataset placeholders, CSV export and all 6 chart names. Browser AI Lab loaded 22 KPI cards, all 6 chart images (704 px natural width; last lazy image required scrolling), CSV link to `/api/analytics/csv`, and recommendation button returned real model output. |
-| AI Lab UI | **PASS** | Browser test: the AI Lab rendered the ML Pipeline, Analytics Dashboard and Rule-Based Game AI vs ML sections with honesty badges visible; chart images and CSV link loaded from the local backend (`docs/screenshots/16-ai-lab-ml-pipeline.jpg`, `17-analytics-dashboard.jpg`, `18-analytics-charts.jpg`). |
-| Friends rooms — two independent browser clients | **PASS** | Two independent tabs with isolated profiles created/joined room `DNDKK4` (repeated with `QA2KGC`/`UJE3ZM`), ready/unready worked, host start enabled only when all ready, both clients entered match with separate spawns `[-6,0,-6]` and `[6,0,-6]`, HUD showed 2 players; real `KeyW` input on client B moved B from z = -6 to z = -1.6577 and client A synced remote `QA Two` to x = 6, z = -1.66. Backend WebSocket close on B made A show `RECONNECTING`; B auto-reconnected with a new socket id and same room token, restored the session and room, A saw B online again. Pause-menu reset returned both clients to lobby; host `KICK` removed B with toast "Removed from the room by the host"; host leave cleared session; `/api/health` showed `active_rooms: 0`. |
-| Room server unit/integration tests | **PASS** | 6-character code normalisation/validation, capacity max 4, host transfer on grace expiry, reconnect with preserved token, ready/start gating, reset, kick, disconnect grace expiry, cleanup, room-scoped broadcast/PvP and error codes verified in `test_act4.py`. |
-| Story regression smoke | **PASS** | Browser test entering Story Level 1 opened briefing "Training Grounds", `DEPLOY` entered playing state with `storyLevel: 1`, mission "Rookie Drills", companion active and enemies spawned; pause → Main Menu returned to menu. No QA rows were left in the real database. |
-| Legacy free-brawl smoke | **PASS** | Browser test with no room session selecting Multiplayer → Enter Arena entered `state: playing`, `mode: multiplayer`, `_roomMatchActive: false`, `roomSession: null`, connected WebSocket; pause → Main Menu returned to menu. |
-| Character / companion rendering | **PASS** | Browser checks: 3 hero portrait SVGs rendered in the menu cards; training run as Volt showed Volt model + AEGIS; debug front-view capture of Nova and AEGIS confirmed both redesigned models, expressions and HUD render as real 3D meshes (`docs/screenshots/19-nova-aegis-front.jpg`). |
-| Branding, favicon and metadata | **PASS** | After a real browser reload: page title `Superhero Arena 3D — AI Arena Brawler`, loading overlay gone, brand title and 3 SVG portraits present; `<link rel="icon">` entries `/favicon.ico`, `/favicon.svg`, `/favicon-32.png`, `/apple-touch-icon.png`; manifest `/manifest.webmanifest` with name, short name, theme/background `#0a0d16`, 192/512 icons and maskable icon; all icon files and manifest returned HTTP 200; `theme-color` meta `#0a0d16`. |
-| Responsive layout | **PASS — 5/5 viewports** | Headless Chrome CDP emulation at `360×640`, `390×844`, `768×1024`, `1024×768`, `1920×1080`: `document.scrollWidth == viewport width` and body scroll width equal viewport in all cases; menu panel within viewport; h1/panel no overflow; 3 hero SVGs present; loading overlay removed. 360/390 viewports show compact 5-button utility row and compact hero cards without clipping; actual captures saved as `20-mobile-menu-act4.png` and `21-mobile-menu-360.png`. Interactive in-app browser QA ran at 616×570 CSS viewport. |
-| Database preservation / QA cleanup | **PASS** | QA-only rows (isolated profiles and temporary browser/WS player rows plus test runs) were removed by restoring the pre-QA SQLite backup; a table-by-table comparison against the pre-QA backup shows exact equality with zero diffs. Final counts: players 171, progress 5, difficulty_stats 13, matches 12, missions 22, achievements 21, story_levels 3, story_decisions 2, boss_victories 4, server_events 12. |
-
-### Screenshot Capture Notes
-
-- Current Act 4 screenshots `12`–`19` are real captures from the in-app browser (CSS viewport 616×570, device pixel ratio 1.25) using the running Vite app and backend; `15` shows a real training run submitted by an isolated QA profile; `17` and `18` were recaptured after restoring the clean pre-QA database so the KPIs/charts reflect the baseline data only.
-- `01-main-menu.jpg`, `10-mobile-menu.jpg`, `20-mobile-menu-act4.png` and `21-mobile-menu-360.png` are real headless Chrome CDP captures with device-metric emulation at those exact viewport sizes; `01` is 1920×1080.
-- `16-ai-lab-ml-pipeline.jpg` shows the ML pipeline section with real `/api/ml/info` and artifact data.
-- QA profile data was removed from `backend/data/arena.db` after capture; pre-existing rows were preserved and verified.
-
----
-
-## Technical Skills Demonstrated
-
-### Full Stack
-
-- **JavaScript (ES modules):** game loop, state management, procedural Three.js scene, input handling, modular UI, room client, reconnect/session handling.
-- **HTML5:** semantic screens, canvas host, HUD, touch control buttons, room panel, AI Lab, overlays, favicon/manifest metadata.
-- **CSS3:** responsive Grid/Flexbox layouts, `100dvh` fixed viewport, safe-area insets, internal scrolling, paged rulebook, dashboard/chart cards.
-- **Three.js:** procedural geometry, lights, shadows, camera rig, character animation, pooled effects.
-- **Vite:** development server, production bundling.
-- **Python and FastAPI:** typed Pydantic request models, sanitisation, REST endpoints, WebSocket endpoint, ML and analytics services.
-- **REST APIs:** health, leaderboard, matches, runs, progress, ML info/predict/recommend, analytics summary/CSV/charts.
-- **WebSockets:** real-time state sync, validated PvP hits, room lifecycle events, reconnect token flow, room-scoped broadcasts.
-- **SQLite:** schema creation, additive column/table migrations, persistent player progression and analytics records.
-- **Original branding:** SVG emblem, ICO/PNG icon generation, web manifest, loading and menu identity.
-- **Git:** repository structure, `.gitignore` hygiene, commit and remote workflow.
-
-### Machine Learning
-
-- **Problem framing:** next-run difficulty advisory as 3-class classification with a clear safety boundary (`advisory_only`, no combat/multiplayer control).
-- **Data engineering:** reproducible synthetic dataset generator with fixed seed, explicit synthetic label, feature bounds and validation.
-- **Model selection:** compared logistic regression and random forest with 5-fold cross-validation; selected and saved the stronger candidate.
-- **Evaluation:** held-out stratified split, accuracy, balanced accuracy, macro F1/precision/recall, confusion matrix, per-class report and standardized coefficient interpretability.
-- **Practical integration:** joblib artifact loading, cached inference, graceful fallback heuristic, FastAPI endpoints and frontend results card.
-
-### Data Science and Analytics
-
-- **SQLite → pandas:** table loading, joins, derived metrics, type handling and coverage tracking for legacy rows.
-- **KPI design:** descriptive statistics with explicit `None` handling instead of fabricated values.
-- **Visualization:** six matplotlib charts rendered server-side with consistent theming and empty-data placeholders.
-- **Export:** CSV download of raw stored runs with player names.
-- **Documentation:** in-app AI Lab explains data source, record counts and limitations.
-
-### Game Intelligence and Gameplay Engineering
-
-- **Rule-based enemy AI:** finite state machine, windups, personality profiles, dodge/retreat rules, attack tokens.
-- **Boss phase logic:** three HP-threshold phases, attack patterns, style adaptation, phase transitions.
-- **Companion behaviour:** follow, support fire, healing, knockdown/reboot, toggle control, expressive reactions.
-- **Adaptive difficulty logic:** sampled run statistics and bounded, gradual difficulty scalar.
-- **Procedural character art:** original costume/emblem/face construction with reusable geometry cache and animated expressions.
-
----
-
-## Known Limitations
-
-- **ML data honesty:** the advisory model is trained and evaluated on synthetic data only; its metrics (0.90 test accuracy etc.) do not describe real player populations. Retraining on real stored runs is future work once enough enriched data exists.
-- **Analytics coverage:** the current local database contains legacy `stats_version = 0` rows, so enriched-only KPIs (mission completion, win rate, level failure rate, ability usage) intentionally display `—` placeholders until new runs are recorded.
-- **Multiplayer transport:** tested with two independent browser tabs on the same machine/backend and via automated WebSocket clients. Same-LAN play is intended to work through the `0.0.0.0` bind and PC local IP, but two physical devices across a network were not tested in this session. Internet play requires a publicly reachable backend with TLS and is not provided by this local release; no paid matchmaking exists.
-- **Reconnect UX:** browser auto-reconnect and restored room state were tested after a forced WebSocket close. Full 20-second grace expiry and host transfer are covered by unit tests, not by a browser countdown test.
-- **Gameplay AI:** Voidbots, NEXUS-9, AEGIS and the Director are local rule-based code; they are not trained models and never call cloud/LLM services.
-- **Multiplayer simulation:** enemies, the boss, clues and cores are simulated per client and are not synchronized between players. Projectiles are visual in multiplayer; PvP damage is determined by server-validated punch/shockwave proximity checks. Player health is client-reported; the server clamps values and validates PvP cooldown/range/scoring, but does not fully simulate combat.
-- **Legacy endpoint rule:** `/api/matches` rejects matches shorter than 5 seconds; `/api/runs` has no minimum duration.
-- **Bundle size:** the production JavaScript bundle exceeds Vite's 500 kB warning threshold because of Three.js; it remains a single local static asset with no CDN dependency.
-- **Accounts:** there is no account system or authentication; progression keys are browser-generated and stored locally.
-- **Touch controls:** rely on coarse-pointer detection; desktop browsers without touch emulation hide them by default.
-- **Screenshots:** `06`–`08` and `11` in `docs/screenshots/` are retained Act 3 captures and predate the Act 4 character/branding redesign.
-
----
-
-## Performance and Optimization Notes
-
-- **Fixed viewport layout:** `100dvh` with `overflow: hidden` prevents page scroll and layout jumps on mobile browsers; panels scroll internally only where needed.
-- **Shared geometry cache:** redesigned hero models reuse a module-level `THREE` geometry cache (spheres, capsules, cones, boxes, toruses) while disposing only owned materials and health bars.
-- **Throttled network state:** position updates are sent at `CONFIG.net.sendHz` (12 Hz) rather than every frame; the server also drops updates faster than 20 Hz.
-- **Pooled effects:** projectiles, shards, shockwaves and health bars reuse pooled objects to reduce allocations during combat.
-- **Procedural assets:** arena, heroes, enemies, boss, companion, portraits and brand icons are generated locally; there are no large model or texture downloads.
-- **Bounded AI cost:** gameplay AI logic is small state-machine code with a periodic 8-second director sample and a maximum of 8 active enemies. ML inference is cached after first load and only runs for advisory requests/post-run advice, never per frame.
-- **Analytics cost:** summaries and charts are computed on demand from local SQLite; matplotlib figures are closed after rendering.
-- **Single static build:** the production build is one HTML file plus one CSS and one JS asset; Three.js dominates bundle size, which is the main future optimization target via code-splitting or lazy loading.
-- **No external calls in combat:** gameplay and AI decisions require no network round-trip.
-
-No specific FPS or benchmark numbers are claimed here because they were not measured with a repeatable performance benchmark.
-
----
-
-## Free and Local Development Information
-
-- **Cost:** ₹0 / completely free to run and develop.
-- **Paid services:** none.
-- **AI/Cloud APIs:** none; no OpenAI, no cloud LLM, no external AI API keys.
-- **Assets:** all models, effects, interfaces, arena geometry, hero portraits and brand icons are original and generated locally.
-- **Libraries:** Three.js, Vite, FastAPI, Uvicorn, pandas, numpy, matplotlib, scikit-learn, joblib, Pillow and SQLite are free and open source.
-- **Settings and progress:** browser preferences stay in `localStorage`; progression syncs only to your local FastAPI + SQLite backend.
-- **Offline play:** single-player modes continue to work offline against the local build; the backend adds persistence, ML/analytics endpoints and multiplayer.
-
----
-
-## Future Roadmap
-
-- Collect a sufficient, consented set of real enriched gameplay runs and retrain/evaluate the ML advisory model on real data, keeping synthetic baseline comparisons for honesty.
-- Add server-authoritative synchronization for enemies, the boss and pickups in Multiplayer.
-- Add automated browser E2E coverage for every story level, boss phase and mobile touch interaction.
-- Test and document multi-device LAN and optional secure internet deployment (`wss`, reverse proxy, rate limits).
-- Split the Three.js production bundle to remove the Vite chunk-size warning.
-- Expand accessibility support (remappable keys, additional reduced-motion options, screen-reader labels).
-- Add optional local export/import for player progress backups.
-
----
-
-## Contribution and Project Information
-
-- **Project:** SuperheroArena3D
-- **GitHub account:** [twinkle-koshti](https://github.com/twinkle-koshti)
-- **Repository:** `twinkle-koshti/SuperheroArena3D` (private)
-- **Branch:** `main`
-- **Author/maintainer:** twinkle-koshti
-- **Status:** Local portfolio release (Act 4) — playable, tested and documented as described above. No online deployment.
-
-### Contribution Guidelines
-
-1. Create a feature branch from `main`.
-2. Keep existing player progression, SQLite rows and additive migrations intact.
-3. Do not add paid services, cloud AI dependencies, API keys or secrets.
-4. Do not commit `node_modules/`, `.venv/`, `frontend/dist/`, `backend/data/`, `*.db`, `.env` or log files.
-5. Keep ML dataset labels honest: never present synthetic training data as real player data.
-6. Run the verification commands before proposing a change:
-
-   ```bat
-   cd backend
-   .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
-   .venv\Scripts\python.exe ml\train_model.py
-
-   cd ..\frontend
-   npm run build
-   ```
-
-7. Describe the feature, screenshots (if UI changed), and exact test results in the pull request.
+- Game name, logo, UI copy, operative and guard designs, level layouts, decorations, icons, PWA icons and sounds are original to this project (procedural Three.js geometry, CSS, generated icon art and Web Audio synthesis).
+- No copyrighted characters, maps, art, audio or other third-party game assets are included.
+- Only open-source dependencies: Three.js (MIT) and Vite (MIT) on the frontend; FastAPI and Uvicorn on the backend.

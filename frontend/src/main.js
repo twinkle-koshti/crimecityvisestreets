@@ -1,16 +1,14 @@
 import './style.css';
-import { Game } from './core/Game.js';
+import { Game } from './Game.js';
 
-// Entry point: create the game and attach it to #app.
-const game = new Game(document.getElementById('app'));
+const root = document.getElementById('app');
+const game = new Game(root);
 
-// Exposed for quick debugging from the browser console.
+// Exposed for quick debugging and QA automation from the browser console.
 window.game = game;
 
-const hideLoading = () => {
-  const el = document.getElementById('loading');
-  if (!el) return;
-  el.classList.add('done');
-  setTimeout(() => el.remove(), 480);
-};
-requestAnimationFrame(() => requestAnimationFrame(hideLoading));
+game.init().catch((err) => {
+  console.error('[CrimeCity] init failed', err);
+  const text = document.getElementById('loading-text');
+  if (text) text.textContent = `Could not start the game: ${err?.message || err}`;
+});

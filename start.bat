@@ -21,8 +21,8 @@ if not exist "frontend\node_modules" (
   exit /b 1
 )
 
-start "Arena Backend :8000" cmd /k "cd /d "%~dp0backend" && .venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000"
-start "Arena Frontend :5173" cmd /k "cd /d "%~dp0frontend" && npm run dev"
+start "Crime City Backend :8000" cmd /k "cd /d "%~dp0backend" && .venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000"
+start "Crime City Frontend :5173" cmd /k "cd /d "%~dp0frontend" && npm run dev"
 
 timeout /t 4 /nobreak >nul
 start "" "http://localhost:5173"

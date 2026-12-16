@@ -1,332 +1,190 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0a0d16" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#140a2e" />
     <meta
       name="description"
-      content="Superhero Arena 3D — a free local Three.js arena brawler with rule-based game AI, a real scikit-learn advisory difficulty model, pandas analytics and 6-character-code friends rooms."
+      content="Crime City: Vice Streets — an original 3D open-world cartoon crime-action game. Outrun the cops, steal cars, parachute off sky launches and explore a neon coastal city across 100 contracts."
     />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Superhero Arena" />
+    <meta name="apple-mobile-web-app-title" content="Crime City" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>Superhero Arena 3D — AI Arena Brawler</title>
+    <title>Crime City: Vice Streets</title>
     <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('shadowHunter.profile.v1');
+          var theme = raw ? (JSON.parse(raw).settings || {}).theme : 'dark';
+          theme = theme === 'light' ? 'light' : 'dark';
+          document.documentElement.dataset.theme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'light' ? '#fff1e2' : '#140a2e');
+        } catch (e) {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      })();
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #140a2e;
+        color: #fff6ef;
+        overflow: hidden;
+      }
+      html[data-theme='light'],
+      html[data-theme='light'] body {
+        background: #fff1e2;
+        color: #2a1a5e;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        z-index: 999;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background:
+          radial-gradient(120% 80% at 50% 78%, rgba(255, 211, 107, 0.55) 0%, rgba(255, 122, 92, 0) 55%),
+          linear-gradient(180deg, #180a44 0%, #4b1573 34%, #d93c78 62%, #ff7a59 84%, #ffd36b 100%);
+        transition: opacity 0.45s ease, visibility 0.45s ease;
+        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      }
+      #loading::before {
+        content: '';
+        position: absolute;
+        left: 50%;
+        bottom: 24%;
+        width: min(62vw, 460px);
+        aspect-ratio: 1;
+        transform: translateX(-50%);
+        border-radius: 50%;
+        background: radial-gradient(circle, #ffe9a8 0%, #ffc45c 45%, rgba(255, 160, 80, 0) 72%);
+        opacity: 0.85;
+        filter: blur(1px);
+      }
+      #loading::after {
+        content: '';
+        position: absolute;
+        left: -10%;
+        right: -10%;
+        bottom: 0;
+        height: 26%;
+        background:
+          radial-gradient(60% 100% at 12% 100%, #1c0b3f 0 46%, transparent 47%),
+          radial-gradient(52% 90% at 32% 100%, #22104a 0 48%, transparent 49%),
+          radial-gradient(70% 110% at 58% 100%, #1a0a3c 0 46%, transparent 47%),
+          radial-gradient(45% 85% at 80% 100%, #241050 0 48%, transparent 49%),
+          linear-gradient(180deg, #34115f 0%, #190a3d 100%);
+        opacity: 0.96;
+      }
+      #loading.loading-done {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      #loading .loading-card {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        text-align: center;
+        padding: 24px;
+      }
+      #loading img {
+        width: 108px;
+        height: 108px;
+        border-radius: 24px;
+        border: 2px solid rgba(255, 226, 130, 0.85);
+        box-shadow: 0 14px 32px rgba(20, 10, 46, 0.55);
+        object-fit: cover;
+        animation: loadingPulse 2.4s ease-in-out infinite;
+      }
+      #loading b {
+        font-size: clamp(26px, 5vw, 44px);
+        font-style: italic;
+        letter-spacing: 0.1em;
+        font-weight: 900;
+        color: #fff8f0;
+        text-shadow: 0 4px 24px rgba(20, 10, 46, 0.55);
+      }
+      #loading b span {
+        color: #ffd36b;
+      }
+      #loading small {
+        letter-spacing: 0.48em;
+        font-size: 11px;
+        font-weight: 800;
+        color: #ffe4f1;
+        text-transform: uppercase;
+      }
+      #loading .loading-bar {
+        margin-top: 10px;
+        width: min(220px, 56vw);
+        height: 6px;
+        border-radius: 999px;
+        background: rgba(20, 10, 46, 0.35);
+        overflow: hidden;
+      }
+      #loading .loading-bar i {
+        display: block;
+        width: 40%;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #4cecff, #ff5fc8, #ffd36b);
+        animation: loadingSlide 1.4s ease-in-out infinite;
+      }
+      #loading #loading-text {
+        margin-top: 4px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #fff3e4;
+        text-shadow: 0 2px 10px rgba(20, 10, 46, 0.6);
+      }
+      @keyframes loadingPulse {
+        0%,
+        100% {
+          transform: scale(1) rotate(-2deg);
+        }
+        50% {
+          transform: scale(1.06) rotate(2deg);
+        }
+      }
+      @keyframes loadingSlide {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(260%);
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="loading" role="status" aria-live="polite">
       <div class="loading-card">
-        <img class="loading-emblem" src="/favicon.svg" alt="" width="88" height="88" />
-        <b>SUPERHERO <span>ARENA</span> 3D</b>
-        <span id="loading-text">Loading arena…</span>
-      </div>
-    </div>
-    <div id="app"></div>
-
-    <div id="hud" class="hidden">
-      <div class="hud-top">
-        <div class="brand">SUPERHERO<span>ARENA</span></div>
-        <div class="hud-center">
-          <div id="timer">3:00</div>
-          <div id="net-pill" class="net offline">OFFLINE</div>
-        </div>
-        <div class="hud-stats">
-          <div class="stat"><label>SCORE</label><b id="score">0</b></div>
-          <div class="stat"><label>KILLS</label><b id="kills">0</b></div>
-        </div>
-      </div>
-
-      <div id="objective" class="objective hidden">
-        <span id="objective-label">MISSION</span>
-        <b id="objective-title">Objective</b>
-        <div class="objective-row">
-          <span id="objective-text">--</span>
-          <div class="obj-bar"><i id="objective-fill"></i></div>
-        </div>
-        <div id="objective-optional" class="objective-optional hidden"></div>
-      </div>
-
-      <div id="bossbar" class="bossbar hidden">
-        <div class="boss-top">
-          <span id="boss-name">NEXUS-9</span>
-          <div id="boss-phases"><i></i><i></i><i></i></div>
-        </div>
-        <div class="boss-hp"><div id="boss-fill"></div></div>
-      </div>
-
-      <div class="hud-bottom">
-        <div class="player-panel">
-          <div class="player-id">
-            <span id="hero-chip"></span>
-            <b id="player-name">HERO</b>
-            <span id="online-count"></span>
-          </div>
-          <div class="hp-row">
-            <div class="hp-bar"><div id="hp-fill"></div></div>
-            <span id="hp-text">100</span>
-          </div>
-          <div class="xp-row">
-            <span id="level-chip">LV 1</span>
-            <div class="xp-bar"><div id="xp-fill"></div></div>
-            <span id="xp-text">0 XP</span>
-          </div>
-          <div id="resource-row" class="resource-row hidden">
-            <span id="resource-label">OXYGEN</span>
-            <div class="resource-bar"><i id="resource-fill"></i></div>
-            <b id="resource-text">100</b>
-          </div>
-          <div id="cores-row" class="cores-row hidden"></div>
-          <div class="cooldowns">
-            <div class="cd ready" id="cd-melee"><span>PUNCH</span><i></i></div>
-            <div class="cd ready" id="cd-projectile"><span>BOLT</span><i></i></div>
-            <div class="cd ready" id="cd-special"><span>NOVA</span><i></i></div>
-          </div>
-        </div>
-      </div>
-
-      <div id="respawn-msg" class="hidden">RESPAWNING...</div>
-    </div>
-
-    <div id="companion-panel" class="companion-panel hidden">
-      <div class="comp-head"><span class="comp-dot"></span><b>AEGIS</b><span id="companion-state">ONLINE</span></div>
-      <div class="comp-hp"><div id="companion-hp-fill"></div></div>
-      <div id="companion-msg" class="comp-msg hidden"></div>
-    </div>
-
-    <div id="vignette"></div>
-    <div id="flash"></div>
-    <div id="era-tint" class="era-tint hidden"></div>
-
-    <div id="clue-log" class="clue-log hidden">
-      <b id="clue-era">ERA</b>
-      <div id="clue-entries"></div>
-    </div>
-
-    <div id="menu" class="screen">
-      <div class="menu-panel">
-        <h1>
-          <img class="brand-emblem" src="/favicon.svg" alt="" width="42" height="42" />
-          <span class="brand-title">SUPERHERO <span>ARENA</span> 3D</span>
-        </h1>
-        <p class="tagline">Smart Voidbots, a three-phase boss and an AI wingman — survive the neon arena</p>
-
-        <label class="field-label" for="name-input">CALLSIGN</label>
-        <input id="name-input" maxlength="16" autocomplete="off" placeholder="Enter your hero name" />
-
-        <label class="field-label">GAME MODE</label>
-        <div id="mode-cards" class="mode-cards"></div>
-
-        <div id="room-panel" class="room-panel hidden">
-          <label class="field-label">FRIENDS ROOM <span class="level-hint">6-CHAR CODE · UP TO 4 PLAYERS</span></label>
-          <div id="room-lobby" class="room-lobby">
-            <div class="room-entry">
-              <input id="room-code-input" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ROOM CODE" />
-              <button id="btn-room-join" class="btn small-btn" type="button">JOIN ROOM</button>
-              <button id="btn-room-create" class="btn small-btn primary" type="button">CREATE ROOM</button>
-            </div>
-            <p class="room-hint">LAN play: open this page on another device using this PC's local IP. Internet play needs the backend publicly reachable (not localhost); this project has no paid matchmaking.</p>
-          </div>
-          <div id="room-active" class="room-active hidden">
-            <div class="room-head">
-              <div><span class="room-code-label">ROOM CODE</span><b id="room-code-display">------</b></div>
-              <span id="room-phase" class="room-phase">LOBBY</span>
-            </div>
-            <ul id="room-players" class="room-players"></ul>
-            <div class="room-actions">
-              <button id="btn-room-ready" class="btn small-btn" type="button">READY</button>
-              <button id="btn-room-start" class="btn small-btn primary" type="button">START MATCH</button>
-              <button id="btn-room-reset" class="btn small-btn" type="button">RESET READY</button>
-              <button id="btn-room-leave" class="btn small-btn ghost" type="button">LEAVE ROOM</button>
-            </div>
-            <p id="room-status" class="room-status"></p>
-          </div>
-          <p id="room-error" class="room-error hidden"></p>
-        </div>
-
-        <div id="level-select" class="level-select">
-          <label class="field-label">STORY LEVEL <span id="level-hint" class="level-hint"></span></label>
-          <div id="level-cards" class="level-cards"></div>
-        </div>
-
-        <div class="menu-row">
-          <label class="toggle">
-            <input type="checkbox" id="companion-toggle" checked />
-            <span>AI COMPANION &ldquo;AEGIS&rdquo;</span>
-          </label>
-          <div id="profile-strip" class="profile-strip">LV 1</div>
-        </div>
-
-        <div id="hero-cards" class="hero-cards"></div>
-
-        <button id="btn-start" class="btn primary">ENTER ARENA</button>
-
-        <div class="menu-utility">
-          <button id="btn-rules" class="btn util-btn" type="button">RULES</button>
-          <button id="btn-ai-guide" class="btn util-btn" type="button">AI GUIDE</button>
-          <button id="btn-ailab" class="btn util-btn" type="button">AI LAB</button>
-          <button id="btn-progress" class="btn util-btn" type="button">PROGRESS</button>
-          <button id="btn-settings" class="btn util-btn" type="button">SETTINGS</button>
-        </div>
-
-        <div class="controls-help">
-          <div>
-            <h3>DESKTOP</h3>
-            <p>WASD move &middot; Shift run &middot; Space jump</p>
-            <p>LMB punch &middot; RMB or Q bolt &middot; F shockwave</p>
-            <p>Click arena to lock mouse &middot; Esc pause</p>
-          </div>
-          <div>
-            <h3>TOUCH</h3>
-            <p>Left joystick to move &middot; drag the view to look</p>
-            <p>Buttons: JUMP, PUNCH, BOLT, NOVA</p>
-          </div>
-        </div>
-        <p class="footnote">Free and open source &middot; runs locally &middot; multiplayer over your LAN</p>
+        <img src="/icon-192.png" alt="Crime City: Vice Streets icon" width="108" height="108" />
+        <b>CRIME <span>CITY</span></b>
+        <small>Vice Streets</small>
+        <div class="loading-bar"><i></i></div>
+        <span id="loading-text">Hitting the neon streets…</span>
       </div>
     </div>
 
-    <div id="rulebook" class="screen codex-screen hidden">
-      <div class="codex-panel">
-        <div class="codex-head">
-          <div>
-            <span class="codex-kicker">GAME MANUAL</span>
-            <h2>RULES / HOW TO PLAY</h2>
-          </div>
-          <button id="btn-rules-back" class="btn small-btn" type="button">BACK TO MENU</button>
-        </div>
-        <div id="rulebook-body" class="codex-body"></div>
-      </div>
-    </div>
-
-    <div id="aiguide" class="screen codex-screen hidden">
-      <div class="codex-panel">
-        <div class="codex-head">
-          <div>
-            <span class="codex-kicker">LOCAL AI SYSTEMS</span>
-            <h2>AI INTELLIGENCE GUIDE</h2>
-          </div>
-          <button id="btn-ai-back" class="btn small-btn" type="button">BACK TO MENU</button>
-        </div>
-        <div id="aiguide-body" class="codex-body"></div>
-      </div>
-    </div>
-
-    <div id="ailab" class="screen codex-screen hidden">
-      <div class="codex-panel">
-        <div class="codex-head">
-          <div>
-            <span class="codex-kicker">MACHINE LEARNING + DATA SCIENCE</span>
-            <h2>AI / ML LABORATORY</h2>
-          </div>
-          <button id="btn-ai-lab-back" class="btn small-btn" type="button">BACK TO MENU</button>
-        </div>
-        <div id="ailab-body" class="codex-body"></div>
-      </div>
-    </div>
-
-    <div id="progress-screen" class="screen codex-screen hidden">
-      <div class="codex-panel">
-        <div class="codex-head">
-          <div>
-            <span class="codex-kicker">PLAYER PROFILE</span>
-            <h2>PROGRESSION</h2>
-          </div>
-          <button id="btn-progress-back" class="btn small-btn" type="button">BACK TO MENU</button>
-        </div>
-        <div id="progress-body" class="codex-body"></div>
-      </div>
-    </div>
-
-    <div id="settings" class="screen codex-screen hidden">
-      <div class="codex-panel">
-        <div class="codex-head">
-          <div>
-            <span class="codex-kicker">LOCAL PREFERENCES</span>
-            <h2>SETTINGS</h2>
-          </div>
-          <button id="btn-settings-back" class="btn small-btn" type="button">BACK TO MENU</button>
-        </div>
-        <div id="settings-body" class="codex-body"></div>
-      </div>
-    </div>
-
-    <div id="briefing" class="screen briefing-screen hidden">
-      <div class="menu-panel briefing-panel">
-        <span id="briefing-kicker" class="codex-kicker">LEVEL 1 · BRIEFING</span>
-        <h2 id="briefing-title">Training Grounds</h2>
-        <p id="briefing-story" class="briefing-story"></p>
-        <h3 class="mini-head">OBJECTIVES</h3>
-        <ul id="briefing-objectives" class="briefing-list"></ul>
-        <p id="briefing-optional" class="briefing-optional"></p>
-        <p id="briefing-reward" class="briefing-reward"></p>
-        <button id="btn-deploy" class="btn primary" type="button">DEPLOY</button>
-      </div>
-    </div>
-
-    <div id="decision" class="screen decision-screen hidden">
-      <div class="menu-panel decision-panel">
-        <span id="decision-kicker" class="codex-kicker">DECISION</span>
-        <h2 id="decision-title">Choose</h2>
-        <p id="decision-question"></p>
-        <p id="decision-detail" class="muted small"></p>
-        <div id="decision-options" class="decision-options"></div>
-        <p id="decision-feedback" class="decision-feedback hidden"></p>
-      </div>
-    </div>
-
-    <div id="pause" class="screen hidden">
-      <div class="menu-panel small">
-        <h2>PAUSED</h2>
-        <p id="pause-objective" class="pause-objective"></p>
-        <button id="btn-resume" class="btn primary">RESUME</button>
-        <button id="btn-restart" class="btn">RESTART MATCH</button>
-        <button id="btn-quit" class="btn ghost">MAIN MENU</button>
-      </div>
-    </div>
-
-    <div id="gameover" class="screen hidden">
-      <div class="menu-panel">
-        <h2 id="gameover-title">MATCH COMPLETE</h2>
-        <div class="results">
-          <div class="result"><label>SCORE</label><b id="final-score">0</b></div>
-          <div class="result"><label>KILLS</label><b id="final-kills">0</b></div>
-          <div class="result"><label>TIME</label><b id="final-time">3:00</b></div>
-          <div class="result"><label>XP</label><b id="final-xp">0</b></div>
-        </div>
-
-        <div id="final-extra" class="final-extra"></div>
-        <div id="final-ml" class="final-ml hidden"></div>
-        <ul id="final-achievements" class="final-achievements"></ul>
-
-        <div class="leaderboard-wrap">
-          <h3>TOP COMMANDERS</h3>
-          <ol id="leaderboard"></ol>
-        </div>
-
-        <div class="btn-row gameover-actions">
-          <button id="btn-next" class="btn primary hidden">NEXT LEVEL</button>
-          <button id="btn-again" class="btn primary">PLAY AGAIN</button>
-        </div>
-        <button id="btn-menu" class="btn ghost">MAIN MENU</button>
-      </div>
-    </div>
-
-    <div id="toast" class="hidden"></div>
-
-    <div id="touch" class="hidden">
-      <div id="joystick-base"><div id="joystick-knob"></div></div>
-      <div class="touch-buttons">
-        <button id="btn-jump" class="tbtn small">JUMP</button>
-        <button id="btn-punch" class="tbtn">PUNCH</button>
-        <button id="btn-bolt" class="tbtn blue">BOLT</button>
-        <button id="btn-special" class="tbtn gold">NOVA</button>
-      </div>
+    <div id="app">
+      <div id="viewport" aria-hidden="true"></div>
+      <div id="ui"></div>
     </div>
 
     <script type="module" src="/src/main.js"></script>
